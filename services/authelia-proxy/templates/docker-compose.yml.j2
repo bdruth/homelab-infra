@@ -70,8 +70,11 @@ services:
       - /opt/authelia-lite/log:/var/log
     command: "/bin/sh -c 'while :; do sleep 6h & wait $${!}; nginx -s reload; done & nginx -g \"daemon off;\"'"
     networks:
-      - net
-      - grafana
+      net: {}
+      grafana:
+        aliases:
+          # Keep Grafana's OAuth requests on the shared bridge with TLS intact.
+          - auth.cusack-ruth.name
     ports:
       - 80:80
       - 443:443
