@@ -7,6 +7,7 @@
   become: true
   pre_tasks:
     - name: Set role facts for conditional execution
+      tags: nightly_shutdown
       ansible.builtin.set_fact:
         _run_nut: "{{ 'nut' in host_roles | default([]) }}"
         _run_watchtower: "{{ 'watchtower' in host_roles | default([]) }}"

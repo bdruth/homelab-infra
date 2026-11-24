@@ -10,7 +10,8 @@
 
 - name: Import nightly shutdown schedule tasks
   ansible.builtin.import_tasks: nightly_shutdown.yml
-  when: nightly_shutdown_enabled | default(false) | bool
+  when: nightly_shutdown_enabled is defined
+  tags: nightly_shutdown
 
 - name: Import btop installation tasks
   ansible.builtin.import_tasks: btop.yml

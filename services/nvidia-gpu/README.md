@@ -38,7 +38,7 @@ The module is organized into separate task files for better maintainability:
 - `tasks/n8n.yml` - Installs and configures n8n AI workflow platform
 - `tasks/whisper_asr.yml` - Installs and configures Whisper ASR Webservice
 - `tasks/open_webui.yml` - Installs and configures Open WebUI
-- `tasks/nightly_shutdown.yml` - Manages the nightly power-off cron entry (only when `nightly_shutdown_enabled`)
+- `tasks/nightly_shutdown.yml` - Installs the nightly power-off cron entry when `nightly_shutdown_enabled` is true and removes it when false
 - `tasks/copilot_api.yml` - Installs and configures the Copilot API sidecar
 - `tasks/open_terminal.yml` - Installs the Open Terminal sandbox that Open WebUI agents drive
 - `tasks/searxng.yml` - Installs the SearXNG search backend for Open WebUI
@@ -147,7 +147,7 @@ Open WebUI runs with native function calling, so models can chain tool calls on 
 
 #### Start-up reliability and monitoring
 
-The host powers off nightly (`nightly_shutdown_enabled`), so Open WebUI cold-starts every morning. The unit is built to survive that without help:
+The Open WebUI unit is configured to recover automatically after a host restart.
 
 - **GPU device spec.** `ExecStartPre` runs `nvidia-ctk cdi generate` into `/run/cdi`. Do not order the unit after `nvidia-cdi-refresh.service`: that unit runs after `multi-user.target`, which waits for this one, so it would be an ordering cycle. The role also removes the stale static `/etc/cdi/nvidia.yaml`.
 - **Start window.** `TimeoutStartSec` is 600 seconds so a slow first boot (image pull, Playwright/Chromium install) is not killed half-way. A kill during start leaves the container stuck in "stopping".

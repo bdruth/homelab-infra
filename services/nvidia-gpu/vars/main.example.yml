@@ -100,7 +100,7 @@ open_webui_watchdog_pushover_token: "" # Pushover app token (falls back to pusho
 open_webui_watchdog_pushover_user: "" # Pushover user key (falls back to pushover_user_id)
 
 # Nightly power-off (adopts the schedule that used to live only in root's crontab)
-nightly_shutdown_enabled: false # Manage /etc/cron.d/nightly-shutdown
+nightly_shutdown_enabled: false # Remove the managed cron entry
 nightly_shutdown_hour: "23"
 nightly_shutdown_minute: "30"
 
