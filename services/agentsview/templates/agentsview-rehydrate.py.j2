@@ -27,16 +27,30 @@ the cut falls just before it and the prompt is sent again; at an assistant
 message the cut falls at the end of that turn. Instead of --at, paste the
 command from a message's Resume action (it names "<id>-ordinal-<n>") or a
 link to a message (it ends in "?msg=<n>").
+
+--t3 opens the session in T3 Code instead of the terminal. After the
+restore it asks the running T3 Code app to import the T3 project that
+contains the session's directory, the same import as T3's welcome screen.
+T3 resumes an imported session under its own id, so a session from another
+machine is copied under a new id first, as --at does; the original is not
+placed. A Codex session from another machine needs --in-place.
 """
 import argparse
+import base64
+import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
+import socket
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 import uuid as uuidlib
 
 NAS = "{{ agentsview_nas_user }}@{{ agentsview_nas_address }}"
@@ -54,9 +68,15 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 CLAUDE_HOME = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
 EXCLUDE_DIR = os.path.join(HOME, ".local/state/agentsview/upload-exclude")
+T3_HOME = os.environ.get("T3CODE_HOME") or os.path.join(HOME, ".t3")
+T3_CLI = os.path.join(T3_HOME, "bin", "t3")
 
 
 class Diverged(Exception):
+    pass
+
+
+class T3Error(Exception):
     pass
 
 
@@ -178,13 +198,64 @@ def prompt_text(entry):
     return "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
 
 
-def branch_claude(transcript, point, project_dir, old_id):
+def branch_claude(transcript, point, project_dir, old_id, sidecars):
     """Write the transcript prefix ending at `point` as a new session.
+
+    With no point the whole transcript is copied. `sidecars` lists
+    (directory, "project" or "history") pairs: the session's subagents and
+    tool results, and its /rewind checkpoints, which Claude looks up by
+    session id, so the new session gets its own copies.
 
     Returns (new session id, prompt to send again or None, note).
     """
     with open(transcript, "rb") as f:
         lines = f.read().split(b"\n")
+    prompt, note = None, None
+    if point is None:
+        cut = len(lines)
+    else:
+        prompt, note, cut = cut_point(lines, point)
+    new_id = str(uuidlib.uuid4())
+    old_field = re.compile(rb'("sessionId"\s*:\s*")' + re.escape(old_id.encode()) + rb'"')
+    replacement = rb'\g<1>' + new_id.encode() + b'"'
+    body = b"\n".join(old_field.sub(replacement, line) for line in lines[:cut] if line.strip())
+    os.makedirs(project_dir, exist_ok=True)
+    with open(os.path.join(project_dir, new_id + ".jsonl"), "wb") as f:
+        f.write(body + b"\n")
+    for src, kind in sidecars:
+        if kind == "project":
+            dst = os.path.join(project_dir, new_id)
+        else:
+            dst = os.path.join(CLAUDE_HOME, "file-history", new_id)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst)
+    return new_id, prompt, note
+
+
+def has_model_reply(transcript):
+    """True when a Claude transcript holds a user prompt and a real model reply.
+
+    T3 skips sessions without both. Replies Claude Code writes itself, such
+    as "Login expired", carry the model "<synthetic>" and do not count.
+    """
+    prompt = reply = False
+    with open(transcript, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            prompt = prompt or is_prompt(entry)
+            if entry.get("type") == "assistant":
+                model = ((entry.get("message") or {}).get("model") or "").strip()
+                reply = reply or model not in ("", "<synthetic>")
+            if prompt and reply:
+                return True
+    return False
+
+
+def cut_point(lines, point):
+    """Where to cut the transcript for `point`: (prompt to resend, note, line count)."""
     entries = []
     for line in lines:
         try:
@@ -205,21 +276,7 @@ def branch_claude(transcript, point, project_dir, old_id):
             prompt = None
     else:
         cut = next((j for j in range(target + 1, len(entries)) if is_prompt(entries[j])), len(lines))
-    new_id = str(uuidlib.uuid4())
-    old_field = ('"sessionId":"%s"' % old_id).encode()
-    new_field = ('"sessionId":"%s"' % new_id).encode()
-    body = b"\n".join(line.replace(old_field, new_field) for line in lines[:cut] if line.strip())
-    with open(os.path.join(project_dir, new_id + ".jsonl"), "wb") as f:
-        f.write(body + b"\n")
-    # Give the branch its own copies of subagents, tool results and the
-    # /rewind checkpoints, which Claude looks up by session id.
-    for src, dst in (
-        (os.path.join(project_dir, old_id), os.path.join(project_dir, new_id)),
-        (os.path.join(CLAUDE_HOME, "file-history", old_id), os.path.join(CLAUDE_HOME, "file-history", new_id)),
-    ):
-        if os.path.isdir(src):
-            shutil.copytree(src, dst)
-    return new_id, prompt, note
+    return prompt, note, cut
 
 
 def original_cwd(transcript, agent):
@@ -284,7 +341,32 @@ def rehydrate_claude(rsync, match, staging, args, mode):
     if len(project) > 200:
         die("working directory path is too long for Claude's project folder naming: %s" % cwd)
     projects = os.path.join(CLAUDE_HOME, "projects")
-    dest = os.path.join(projects, project, uuid + ".jsonl")
+    project_dir = os.path.join(projects, project)
+    if args.t3 and mode == "fork":
+        # T3 resumes a session under its own id, so it gets a copy under a
+        # new id; the original is not placed, and no one resumes it here.
+        sidecars = [
+            (fetch(rsync, rel + "/", staging), "history" if "/claude/file-history/" in rel else "project")
+            for rel in match["sidecars"]
+        ]
+        new_id, prompt, note = branch_claude(transcript, args.point, project_dir, uuid, sidecars)
+        copy = os.path.join(project_dir, new_id + ".jsonl")
+        if not has_model_reply(copy):
+            os.remove(copy)
+            shutil.rmtree(os.path.join(project_dir, new_id), ignore_errors=True)
+            shutil.rmtree(os.path.join(CLAUDE_HOME, "file-history", new_id), ignore_errors=True)
+            die("T3 only imports a session with at least one model reply, and there is none before"
+                " that point; pick a later message, or drop --t3 to start the branch in a terminal")
+        if args.point:
+            say("branched at message %d into new session %s" % (args.point["ordinal"], new_id))
+        else:
+            say("copied into new session %s" % new_id)
+        if note:
+            say(note)
+        if prompt:
+            say("send that message again in T3:\n%s" % prompt)
+        return cwd, None, new_id, copy
+    dest = os.path.join(project_dir, uuid + ".jsonl")
     status = place(transcript, dest)
     say("transcript %s: %s" % (status, dest))
     excludes = {"claude/projects": [], "claude/file-history": []}
@@ -307,14 +389,19 @@ def rehydrate_claude(rsync, match, staging, args, mode):
             if patterns:
                 exclude_from_upload(target, patterns)
     if args.point:
-        new_id, prompt, note = branch_claude(transcript, args.point, os.path.join(projects, project), uuid)
+        sidecars = [
+            (os.path.join(project_dir, uuid), "project"),
+            (os.path.join(CLAUDE_HOME, "file-history", uuid), "history"),
+        ]
+        new_id, prompt, note = branch_claude(transcript, args.point, project_dir, uuid, sidecars)
         say("branched at message %d into new session %s" % (args.point["ordinal"], new_id))
         if note:
             say(note)
         name = "%s at message %d" % (uuid[:8], args.point["ordinal"])
-        return cwd, ["claude", "--resume", new_id, "--name", name] + ([prompt] if prompt else [])
+        cmd = ["claude", "--resume", new_id, "--name", name] + ([prompt] if prompt else [])
+        return cwd, cmd, new_id, os.path.join(project_dir, new_id + ".jsonl")
     cmd = ["claude", "--resume", uuid] + (["--fork-session"] if mode == "fork" else [])
-    return cwd, cmd
+    return cwd, cmd, uuid, dest
 
 
 def rehydrate_codex(rsync, match, staging, args, mode):
@@ -327,7 +414,218 @@ def rehydrate_codex(rsync, match, staging, args, mode):
     say("transcript %s: %s" % (status, dest))
     if mode == "fork" and match["dir"] != LOCAL_DIR and status == "restored":
         exclude_from_upload("codex/sessions", ["/" + rel])
-    return cwd, ["codex", "fork" if mode == "fork" else "resume", uuid]
+    return cwd, ["codex", "fork" if mode == "fork" else "resume", uuid], uuid, dest
+
+
+class T3Socket:
+    """The smallest WebSocket client that T3's local RPC endpoint needs.
+
+    T3 speaks Effect RPC as JSON text frames over /ws. Only text, ping and
+    close frames matter; no extensions are offered, so frames are never
+    compressed.
+    """
+
+    def __init__(self, origin, path):
+        url = urllib.parse.urlsplit(origin)
+        if url.scheme != "http":
+            raise T3Error("T3 server origin %s is not a local http address" % origin)
+        self.sock = socket.create_connection((url.hostname, url.port or 80), timeout=300)
+        self.buffer = b""
+        self.next_id = 0
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((
+            "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (path, url.netloc, key)
+        ).encode())
+        while b"\r\n\r\n" not in self.buffer:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise T3Error("T3 closed the connection during the WebSocket handshake")
+            self.buffer += chunk
+        head, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
+        lines = head.decode("latin-1").split("\r\n")
+        if " 101 " not in lines[0] + " ":
+            raise T3Error("T3 refused the WebSocket: %s %s" % (lines[0], self.buffer[:300].decode("utf-8", "replace")))
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        headers = dict(line.split(":", 1) for line in lines[1:] if ":" in line)
+        if {k.strip().lower(): v.strip() for k, v in headers.items()}.get("sec-websocket-accept") != accept:
+            raise T3Error("T3 sent a bad WebSocket handshake")
+
+    def _read(self, n):
+        while len(self.buffer) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise T3Error("T3 closed the WebSocket")
+            self.buffer += chunk
+        data, self.buffer = self.buffer[:n], self.buffer[n:]
+        return data
+
+    def _send(self, opcode, payload):
+        header = bytes([0x80 | opcode])
+        if len(payload) < 126:
+            header += bytes([0x80 | len(payload)])
+        elif len(payload) < 1 << 16:
+            header += bytes([0x80 | 126]) + struct.pack("!H", len(payload))
+        else:
+            header += bytes([0x80 | 127]) + struct.pack("!Q", len(payload))
+        mask = os.urandom(4)
+        self.sock.sendall(header + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def _receive(self):
+        """The next complete text message."""
+        message = b""
+        while True:
+            first, second = self._read(2)
+            opcode, length = first & 0x0F, second & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", self._read(2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", self._read(8))[0]
+            mask = self._read(4) if second & 0x80 else None
+            payload = self._read(length)
+            if mask:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            if opcode == 0x8:
+                raise T3Error("T3 closed the WebSocket: %s" % payload[2:].decode("utf-8", "replace"))
+            if opcode == 0x9:
+                self._send(0xA, payload)
+                continue
+            if opcode in (0x0, 0x1, 0x2):
+                message += payload
+                if first & 0x80:
+                    return message.decode("utf-8")
+
+    def call(self, tag, payload):
+        self.next_id += 1
+        request_id = str(self.next_id)
+        self._send(0x1, json.dumps({
+            "_tag": "Request", "id": request_id, "tag": tag, "payload": payload, "headers": [],
+        }).encode())
+        while True:
+            for line in self._receive().split("\n"):
+                if not line.strip():
+                    continue
+                msg = json.loads(line)
+                if msg.get("_tag") == "Ping":
+                    self._send(0x1, b'{"_tag":"Pong"}')
+                elif msg.get("_tag") == "Exit" and str(msg.get("requestId")) == request_id:
+                    exit_ = msg.get("exit") or {}
+                    if exit_.get("_tag") == "Success":
+                        return exit_.get("value")
+                    raise T3Error("T3 %s failed: %s" % (tag, json.dumps(exit_.get("cause", exit_))[:500]))
+                elif msg.get("_tag") == "Defect":
+                    raise T3Error("T3 %s failed: %s" % (tag, json.dumps(msg)[:500]))
+
+    def close(self):
+        try:
+            self._send(0x8, struct.pack("!H", 1000))
+        except OSError:
+            pass
+        self.sock.close()
+
+
+def t3_thread(native_id):
+    """The live T3 thread bound to a native session id, as (id, title), or None.
+
+    Reads T3's own state database read-only; its layout is internal to T3,
+    so any error just means "not known".
+    """
+    path = os.path.join(T3_HOME, "userdata", "statev2.sqlite")
+    try:
+        db = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=10)
+        try:
+            row = db.execute(
+                "SELECT t.thread_id, t.title FROM orchestration_v2_projection_provider_threads p"
+                " JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id"
+                " WHERE json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?"
+                " AND t.deleted_at IS NULL ORDER BY t.updated_at DESC LIMIT 1",
+                (native_id,),
+            ).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    return tuple(row) if row else None
+
+
+def t3_import(cwd):
+    """Run T3's session import for the T3 project containing cwd.
+
+    Uses a five-minute token from `t3 auth session issue`, exchanged for a
+    WebSocket ticket, and revokes it afterwards. Returns (project, result).
+    """
+    if not os.access(T3_CLI, os.X_OK):
+        raise T3Error("T3 Code is not installed here (%s is missing)" % T3_CLI)
+    try:
+        with open(os.path.join(T3_HOME, "userdata", "server-runtime.json")) as f:
+            runtime = json.load(f)
+        os.kill(int(runtime["pid"]), 0)
+    except (OSError, ValueError, KeyError):
+        raise T3Error("T3 Code is not running; open it and run this again")
+    origin = runtime["origin"]
+    proc = subprocess.run(
+        [T3_CLI, "auth", "session", "issue", "--json", "--ttl", "5m",
+         "--label", "agentsview-rehydrate",
+         "--scope", "orchestration:read", "--scope", "orchestration:operate"],
+        capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        raise T3Error("t3 auth session issue failed: %s" % proc.stderr.strip())
+    issued = json.loads(proc.stdout)
+    sock = None
+    try:
+        request = urllib.request.Request(
+            origin + "/api/auth/websocket-ticket/rpc", data=b"", method="POST",
+            headers={"Authorization": "Bearer " + issued["token"]},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                ticket = json.load(response)["ticket"]
+        except OSError as err:
+            raise T3Error("T3 WebSocket ticket request failed: %s" % err)
+        query = urllib.parse.urlencode({"orchestrationProtocol": "2", "wsTicket": ticket})
+        sock = T3Socket(origin, "/ws?" + query)
+        scan = sock.call("agentSessions.scan", {})
+        real = os.path.realpath(cwd)
+        projects = [
+            c for c in scan.get("candidates", [])
+            if c.get("projectId")
+            and (real + "/").startswith(os.path.realpath(c["path"]).rstrip("/") + "/")
+        ]
+        if not projects:
+            raise T3Error("no T3 project contains %s; add the folder as a project in T3 and run this again" % cwd)
+        project = max(projects, key=lambda c: len(os.path.realpath(c["path"])))
+        result = sock.call("agentSessions.import", {"projectId": project["projectId"]})
+        return project, result
+    finally:
+        if sock:
+            sock.close()
+        subprocess.run([T3_CLI, "auth", "session", "revoke", issued["sessionId"]], capture_output=True)
+
+
+def open_in_t3(cwd, native_id, transcript, agent):
+    existing = t3_thread(native_id)
+    if existing:
+        say("already a T3 thread: %s (%s)" % (existing[1], existing[0]))
+        return
+    # T3 only imports transcripts changed in the last 30 days, and the
+    # restore keeps the archived modification time.
+    os.utime(transcript, None)
+    try:
+        project, result = t3_import(cwd)
+    except (T3Error, OSError, ValueError) as err:
+        die("%s\nThe session is restored here; to resume it in a terminal: cd %s && %s"
+            % (err, shlex.quote(cwd), ("claude --resume " if agent == "claude" else "codex resume ") + native_id))
+    say("T3 project %s: imported %d, skipped %d"
+        % (project["path"], result.get("importedCount", 0), result.get("skippedCount", 0)))
+    if result.get("importedCount", 0) > 1:
+        say("the import also brought in other recent sessions from that project")
+    thread = t3_thread(native_id)
+    if thread:
+        say("open it in T3: %s (%s)" % (thread[1], thread[0]))
+    else:
+        die("T3 did not import session %s. T3 skips sessions whose directory is outside the project"
+            " and sessions it cannot parse." % native_id)
 
 
 def main():
@@ -340,7 +638,10 @@ def main():
     parser.add_argument("--at", type=int, metavar="ORDINAL", help="branch at this AgentsView message ordinal (Claude only)")
     parser.add_argument("--from", dest="source", help="archive folder to use when several machines have the id")
     parser.add_argument("--print", action="store_true", help="restore, then print the resume command instead of running it")
+    parser.add_argument("--t3", action="store_true", help="restore, then import the session into the running T3 Code app")
     args = parser.parse_args()
+    if args.t3 and args.print:
+        die("--t3 and --print do not go together")
 
     ids = UUID.findall(args.session.lower())
     if not ids:
@@ -387,17 +688,23 @@ def main():
         mode = "fork"
     else:
         mode = choose_mode(args, match)
+    if args.t3 and mode == "fork" and match["agent"] == "codex":
+        die("--t3 cannot fork a Codex session; T3 resumes it under its own id. Add --in-place to accept that.")
     rsync = find_rsync()
     cache = os.path.join(HOME, ".cache/agentsview-rehydrate")
     os.makedirs(cache, exist_ok=True)
     staging = tempfile.mkdtemp(dir=cache)
     try:
         handler = rehydrate_claude if match["agent"] == "claude" else rehydrate_codex
-        cwd, cmd = handler(rsync, match, staging, args, mode)
+        cwd, cmd, native_id, transcript = handler(rsync, match, staging, args, mode)
     except Diverged as err:
         die("local %s differs from the archived copy; leaving both untouched" % err)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+    if args.t3:
+        open_in_t3(cwd, native_id, transcript, match["agent"])
+        return
 
     printable = "cd %s && %s" % (shlex.quote(cwd), " ".join(shlex.quote(c) for c in cmd))
     if args.print:

@@ -251,9 +251,32 @@ agentsview-rehydrate "https://agentsview.cusack-ruth.name/...?msg=234"
   uncompacted context. At a user message the cut falls just before it and
   the prompt is sent again; at an assistant message the cut falls at the
   end of that turn. The branch is a new session on this machine, so it
+agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
   uploads like any other.
 - What a resume cannot bring back: the machine state the session ran
   against (working tree, git state, MCP servers, permissions), Codex
   `generated_images/`, and tool-result paths that point into another
   machine's home directory.
 
+- `--t3` imports the restored session into the running T3 Code app
+  instead of starting `claude` or `codex`. It works with `--at`.
+  - It runs the same import as T3's welcome screen, for the T3 project
+    that contains the session's directory. It gets a five-minute token
+    from `t3 auth session issue`, exchanges it at
+    `/api/auth/websocket-ticket/rpc`, calls `agentSessions.scan` and
+    `agentSessions.import` over T3's `/ws` RPC, and then revokes the token.
+    These are internal T3 interfaces, so a T3 update can break this.
+  - T3 only imports transcripts changed in the last 30 days, so the
+    restored transcript's modification time is set to now. The content
+    is not changed.
+  - The import covers the whole project. Other recent sessions from that
+    folder, such as `codex exec` runs, come in with it.
+  - T3 resumes an imported session under its own id. A Claude session
+    from another machine, or one given `--fork`, is copied under a new
+    id, as `--at` does, and the original is not placed. A Codex session
+    from another machine needs `--in-place`.
+  - T3 skips a Claude session without a real model reply, so a branch
+    before the first reply stops with an error and leaves nothing behind.
+  - The folder must already be a T3 project. It finds the new thread by
+    reading T3's state database read-only.
+  - It works only on machines with T3 Code installed and running.
