@@ -48,13 +48,22 @@ jobs:
 
       - name: Resolve inputs
         id: inputs
+        env:
+          REQUESTED_REF: ${{ github.event.inputs.ref }}
+          REQUESTED_TAG: ${{ github.event.inputs.image_tag }}
         run: |
-          REF="${{ github.event.inputs.ref }}"
-          TAG="${{ github.event.inputs.image_tag }}"
-          if [ -z "$REF" ]; then REF="main"; fi
-          if [ -z "$TAG" ]; then TAG="latest"; fi
-          echo "ref=$REF" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          set -eu
+          REF="${REQUESTED_REF:-main}"
+          TAG="${REQUESTED_TAG:-latest}"
+          if ! git check-ref-format "refs/heads/$REF"; then
+            echo "Invalid fork ref" >&2
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid image tag" >&2
+            exit 1
+          fi
+          printf 'ref=%s\ntag=%s\n' "$REF" "$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Clone copilot-api fork
         # Plain git clone instead of actions/checkout@v4: the action's default
@@ -62,9 +71,10 @@ jobs:
         # no auth is required.
         env:
           REGISTRY_HOST: ${{ secrets.REGISTRY_HOST }}
+          FORK_REF: ${{ steps.inputs.outputs.ref }}
         run: |
-          git clone --depth 1 --branch "${{ steps.inputs.outputs.ref }}" \
-            "https://${REGISTRY_HOST}/${{ env.FORK_REPO_PATH }}.git" copilot-api
+          git clone --depth 1 --branch="$FORK_REF" \
+            "https://${REGISTRY_HOST}/${FORK_REPO_PATH}.git" copilot-api
 
       - name: Resolve commit SHA
         id: sha
