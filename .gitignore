@@ -1,10 +1,11 @@
 
-.terraform
-.terraform*
+.terraform/
 .env
 .env.secrets
 
 *ed25519*
+/id_rsa*
+/.venv/
 
 .DS_Store
 

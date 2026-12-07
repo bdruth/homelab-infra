@@ -7,3 +7,4 @@
 **/defaults/*.yml filter=git-crypt diff=git-crypt
 *.example.* !filter !diff
 services/authelia-proxy/files/secrets/** filter=git-crypt diff=git-crypt
+services/beelink-monitoring/files/protected/** filter=git-crypt diff=git-crypt
