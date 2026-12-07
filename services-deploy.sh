@@ -1,65 +1,85 @@
 #!/bin/bash
-# shellcheck disable=SC2154
+set -euo pipefail
 
-SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR"
 
-# Setup Services environment
-"${SCRIPT_DIR}"/setup-ansible.sh || exit 1
+PLAYBOOK="services/infrastructure.yml"
+INVENTORY="services/inventory.yml"
+PLAYBOOK_SELECTED=false
+EXTRA_ARGS=()
 
-# Parse command line arguments
-PLAYBOOK="services/infrastructure.yml"  # Default playbook
-INVENTORY="services/inventory.yml"      # Default inventory
-EXTRA_ARGS=""
-
-while [[ $# -gt 0 ]]; do
-  case $1 in
-    --playbook=*)
-      PLAYBOOK="${1#*=}"
-      shift
+while (( $# > 0 )); do
+  case "$1" in
+    --playbook=*|--inventory=*)
+      OPTION="${1%%=*}"
+      VALUE="${1#*=}"
       ;;
-    --inventory=*)
-      INVENTORY="${1#*=}"
-      shift
+    --playbook|--inventory)
+      OPTION="$1"
+      VALUE="${2:-}"
+      if [[ -n "$VALUE" && "$VALUE" != -* ]]; then
+        shift
+      fi
       ;;
-    --*)
-      EXTRA_ARGS="$EXTRA_ARGS $1"
+    --)
       shift
+      EXTRA_ARGS+=("$@")
+      break
+      ;;
+    "--private-key "*)
+      # Older CI callers supplied this option and its path as one argument.
+      EXTRA_ARGS+=(--private-key "${1#--private-key }")
+      shift
+      continue
+      ;;
+    -*)
+      EXTRA_ARGS+=("$1")
+      shift
+      continue
       ;;
     *)
-      # If a non-option argument is provided, assume it's a specific playbook
-      if [[ -f "services/$1.yml" ]]; then
-        PLAYBOOK="services/$1.yml"
-      elif [[ -f "$1" ]]; then
-        PLAYBOOK="$1"
+      if [[ "$PLAYBOOK_SELECTED" == false && ! ${EXTRA_ARGS[0]+present} ]]; then
+        if [[ -f "services/$1.yml" ]]; then
+          PLAYBOOK="services/$1.yml"
+        elif [[ -f "$1" ]]; then
+          PLAYBOOK="$1"
+        elif [[ -f "services/$1" ]]; then
+          PLAYBOOK="services/$1"
+        else
+          printf 'Unknown playbook: %s\n' "$1" >&2
+          exit 2
+        fi
+        PLAYBOOK_SELECTED=true
       else
-        echo "Warning: Unknown parameter or playbook '$1'"
+        EXTRA_ARGS+=("$1")
       fi
       shift
+      continue
       ;;
   esac
+
+  if [[ -z "$VALUE" || "$VALUE" == -* ]]; then
+    printf 'Missing value for %s\n' "$OPTION" >&2
+    exit 2
+  fi
+  if [[ "$OPTION" == --playbook ]]; then
+    PLAYBOOK="$VALUE"
+    PLAYBOOK_SELECTED=true
+  else
+    INVENTORY="$VALUE"
+  fi
+  shift
 done
 
-# Run Ansible playbook
-echo "Running Services deployment with playbook: $PLAYBOOK"
-echo "Current directory: $(pwd)"
-echo "Checking if playbook exists: ls -la $PLAYBOOK"
-ls -la "$PLAYBOOK" || echo "Playbook file not found!"
-
-# Ensure we're running from the repo root
-cd "${SCRIPT_DIR}" || exit
-echo "Working from directory: $(pwd)"
-
-# Debug ansible command
-CMD="ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i \"$INVENTORY\" \"$PLAYBOOK\""
-if [[ -n "$EXTRA_ARGS" ]]; then
-  CMD="$CMD $EXTRA_ARGS"
+if [[ ! -f "$PLAYBOOK" ]]; then
+  printf 'Playbook file not found: %s\n' "$PLAYBOOK" >&2
+  exit 2
 fi
-echo "Running command: $CMD"
 
-# Execute ansible command - removing quotes around EXTRA_ARGS to allow proper expansion
-if [[ -z "$EXTRA_ARGS" ]]; then
-  ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i "$INVENTORY" "$PLAYBOOK"
-else
-  # shellcheck disable=SC2086
-  ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i "$INVENTORY" "$PLAYBOOK" $EXTRA_ARGS
+"$SCRIPT_DIR/setup-ansible.sh"
+printf 'Running Ansible playbook %s\n' "$PLAYBOOK"
+if [[ ${EXTRA_ARGS[0]+present} ]]; then
+  exec ansible-playbook -i "$INVENTORY" "$PLAYBOOK" "${EXTRA_ARGS[@]}"
 fi
+exec ansible-playbook -i "$INVENTORY" "$PLAYBOOK"

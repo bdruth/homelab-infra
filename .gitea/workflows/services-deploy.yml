@@ -23,110 +23,126 @@ name: Services Deployment Workflow
       - "setup-ansible.sh"
       - "services-deploy.sh"
       - "services-pkgx-deploy.sh"
+      - ".gitea/deployment-key.sh"
       - ".gitea/workflows/services-deploy.yml"
 
 jobs:
   services-deploy:
     runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANSIBLE_HOST_KEY_CHECKING: "True"
+      ANSIBLE_SSH_COMMON_ARGS: >-
+        -o StrictHostKeyChecking=yes
+        -o UserKnownHostsFile=.gitea/ssh_known_hosts
+        -o GlobalKnownHostsFile=/dev/null
+        -o UpdateHostKeys=no
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Unlock git-crypt
-        if: ${{ vars.isLocal != 'true' }}
-        uses: sliteteam/github-action-git-crypt-unlock@1.3.0
+      - name: check-changes
+        id: check_changes
         env:
-          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after || github.sha }}
+        run: |
+          set -euo pipefail
+          changed_files=$(mktemp)
+          trap 'rm -f -- "$changed_files"' EXIT
+          commit_pattern='^([[:xdigit:]]{40}|[[:xdigit:]]{64})$'
+          if [[ ! "$BEFORE_SHA" =~ $commit_pattern || ! "$AFTER_SHA" =~ $commit_pattern ]] ||
+             [[ "$BEFORE_SHA" == "$AFTER_SHA" ]] ||
+             ! git merge-base --is-ancestor "$BEFORE_SHA" "$AFTER_SHA" 2>/dev/null ||
+             [[ "$(git rev-parse HEAD)" != "$AFTER_SHA" ]]; then
+            echo "Deployment withheld: the full push range could not be verified"
+            exit 0
+          fi
+          git diff --name-only --no-renames -z "$BEFORE_SHA" "$AFTER_SHA" -- > "$changed_files"
+
+          selected_role=
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              services/pihole/*|services/dnsdist/*|services/matterbridge/*) continue ;;
+              services/*/*)
+                role=${path#services/}
+                role=${role%%/*}
+                # Keep in sync with services/infrastructure-test.yml.
+                case "$role" in
+                  agentsview|coder|disk-monitoring|drone|drone-runner-exec|fission|gitea|gitea-act-runner|\
+                  microk8s|nats|nut|nvidia-gpu|tailscale|wakapi|watchtower)
+                    if [[ -n "$selected_role" && "$selected_role" != "$role" ]]; then
+                      echo "Deployment withheld: the push changes more than one deployment role"
+                      exit 0
+                    fi
+                    selected_role=$role
+                    ;;
+                  *)
+                    echo "Deployment withheld: the push changes an unlisted services directory"
+                    exit 0
+                    ;;
+                esac
+                ;;
+              services/*|setup-ansible.sh|services-deploy.sh|services-pkgx-deploy.sh|.gitea/*)
+                echo "Deployment withheld: the push changes shared deployment configuration"
+                exit 0
+                ;;
+            esac
+          done < "$changed_files"
+
+          if [[ -n "$selected_role" ]]; then
+            playbook="services/$selected_role/test-playbook.yml"
+            if [[ ! -f "$playbook" ]]; then
+              echo "Deployment withheld: the selected role has no checked-in test playbook"
+              exit 0
+            fi
+            printf 'playbook=%s\n' "$playbook" >> "$GITHUB_OUTPUT"
+          else
+            echo "No relevant Ansible files changed, skipping deployment"
+          fi
 
       - name: setup-pkgx
-        uses: pkgxdev/setup@v4
+        if: steps.check_changes.outputs.playbook != ''
+        uses: pkgxdev/setup@4d4ae97af87ccb39ab8be4e073dea697fef2c6f7 # v5.0.0
         with:
+          version: "2.11.1"
           +: ansible
             ssh
             python
 
       - name: Install dependencies
+        if: steps.check_changes.outputs.playbook != ''
         run: |
-          echo "Cache hit: ${{ steps.cache.outputs.cache-hit }}"
           apt-get update
-          apt-get install -y dnsutils netcat-traditional git-crypt
+          apt-get install -y dnsutils netcat-traditional git-crypt=0.7.0-0.1
 
-      - name: check-changes
-        id: check_changes
+      - name: Unlock git-crypt
+        if: ${{ steps.check_changes.outputs.playbook != '' && vars.isLocal != 'true' }}
+        env:
+          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
         run: |
-          echo "Checking for relevant file changes..."
-          BEFORE_SHA="${{ github.event.before }}"
-          AFTER_SHA="${{ github.event.after || github.sha }}"
-          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            DIFF_RANGE="HEAD~1"
-          else
-            DIFF_RANGE="$BEFORE_SHA..$AFTER_SHA"
-          fi
-          if git diff --name-only "$DIFF_RANGE" | grep -E "^(services/|setup-ansible\.sh|services-deploy\.sh|services-pkgx-deploy\.sh|services-deploy\.yml)"; then
-            echo "✅ Services files changed, proceeding with deployment"
-            # Create a file to track which playbooks should be deployed
-            rm -f .deploy_playbooks 2>/dev/null || true
-            touch .deploy_playbooks
+          set +x
+          set -euo pipefail
+          : "${GIT_CRYPT_KEY:?git-crypt deployment key is missing}"
+          export -n GIT_CRYPT_KEY
+          printf '%s' "$GIT_CRYPT_KEY" | base64 --decode >/dev/null
+          printf '%s' "$GIT_CRYPT_KEY" | base64 --decode | git-crypt unlock /dev/stdin
 
-            echo "Detecting which roles were changed..."
-
-            # Check for changes in common files that should trigger full deployment
-            if git diff --name-only "$DIFF_RANGE" | \
-               grep -E "^(services/inventory\.yml|services/infrastructure(-test)?\.yml|services/ansible\.cfg|setup-ansible\.sh|services-deploy\.sh)"; then
-              echo "✅ Common services files changed, will run full deployment"
-              echo "FULL_DEPLOYMENT" > .deploy_playbooks
-              echo "deploy_full=yes" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            # This list must stay in sync with the roles imported by
-            # services/infrastructure-test.yml. fission, microk8s and nats were
-            # missing: they deploy in full runs but a change confined to one of
-            # them matched nothing here, so the run went green having deployed
-            # nothing at all.
-            #
-            # Check for each role directory and add to deploy list if changed.
-            # grep exits 1 when nothing matches, which under `-e -o pipefail` would
-            # fail the step before the PLAYBOOK_COUNT check below can report the
-            # no-op. Roles owned by infrastructure-deploy.yml (pihole, dnsdist)
-            # legitimately match nothing here.
-            git diff --name-only "$DIFF_RANGE" \
-              | { grep -E "^services/(disk-monitoring|drone-runner-exec|drone|fission|gitea-act-runner|gitea|microk8s|nats|nut|nvidia-gpu|tailscale|wakapi|watchtower|coder|agentsview)" || true; } \
-              | sed -E 's#^services/(disk-monitoring|drone-runner-exec|drone|fission|gitea-act-runner|gitea|microk8s|nats|nut|nvidia-gpu|tailscale|wakapi|watchtower|coder|agentsview).*#services/\1/test-playbook.yml#' \
-              | sort -u > .deploy_playbooks
-
-            # Count how many playbooks will be deployed
-            PLAYBOOK_COUNT=$(wc -l < .deploy_playbooks)
-            if [ "$PLAYBOOK_COUNT" -gt 0 ]; then
-              echo "✅ Will deploy ${PLAYBOOK_COUNT} role(s)"
-              echo "deploy_partial=yes" >> "$GITHUB_OUTPUT"
-            else
-              echo "ℹ️ No specific roles changed"
-            fi
-            exit 0
-          else
-            echo "ℹ️ No relevant Ansible files changed, skipping deployment"
-          fi
-
-      - name: deploy-roles
-        if: steps.check_changes.outputs.deploy_full == 'yes'
+      - name: deploy-changed-role
+        if: steps.check_changes.outputs.playbook != ''
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          PLAYBOOK: ${{ steps.check_changes.outputs.playbook }}
         run: |
-          echo '${{ secrets.SSH_PRIVATE_KEY }}' > id_rsa.tmp
-          chmod 600 id_rsa.tmp
-
-          ./services-pkgx-deploy.sh --playbook=services/infrastructure-test.yml "--private-key id_rsa.tmp"
-
-      - name: deploy-changed-roles
-        if: steps.check_changes.outputs.deploy_partial == 'yes'
-        run: |
-          echo '${{ secrets.SSH_PRIVATE_KEY }}' > id_rsa.tmp
-          chmod 600 id_rsa.tmp
-
-          while IFS= read -r playbook; do
-            echo "Deploying $playbook"
-            ./services-pkgx-deploy.sh --playbook="$playbook" "--private-key id_rsa.tmp"
-          done < .deploy_playbooks
+          source .gitea/deployment-key.sh
+          echo "Deploying $PLAYBOOK"
+          ./services-pkgx-deploy.sh --playbook="$PLAYBOOK" --private-key "$DEPLOY_SSH_KEY_FILE"
 
       - name: pushover-actions
         uses: umahmood/pushover-actions@0582cb24dccd1fe77aeb35e6fb8027ddbca8af35 # main as of 2024-07-13 (newer than v1.1.0)
