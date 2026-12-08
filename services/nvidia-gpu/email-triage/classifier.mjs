@@ -62,7 +62,7 @@ export function prepare(email) {
   }
   const current = currentLines
     .filter(line => !/^\s*>/.test(line))
-    .map(line => line.replace(/[\t \u00A0]+/g, ' ').trim())
+    .map(line => line.replace(/[\t\p{Zs}]+/gu, ' ').trim())
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (!current) return { review: 'quoted_or_empty' };
   const subject = typeof email.subject === 'string' ? Array.from(textOnly(email.subject)).slice(0, 180).join('') : '';

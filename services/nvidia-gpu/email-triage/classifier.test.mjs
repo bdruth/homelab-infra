@@ -41,6 +41,14 @@ test('payment exceptions require matching current evidence', () => {
   ).reason, 'unmatched_evidence');
 });
 
+test('typographic spaces become ordinary spaces so quoted evidence matches', () => {
+  // Mail clients put a narrow no-break space inside times such as "4:45 PM".
+  const email = prepare({body: 'I arrive at 4:45 PM and can meet after seven.'});
+  assert.equal(email.current, 'I arrive at 4:45 PM and can meet after seven.');
+  assert.equal(classifyResponse(completion('personal_reply', 'I arrive at 4:45 PM and can meet'), email).category,
+    'personal_reply');
+});
+
 test('evidence with changed whitespace resolves to an exact span within a paragraph', () => {
   const citation = 'Your account (ending 1234) is now past due.';
   const wrapped = 'Your account (ending 1234)\nis now past due.';
