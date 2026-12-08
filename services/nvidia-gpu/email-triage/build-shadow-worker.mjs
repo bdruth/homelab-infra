@@ -88,9 +88,10 @@ if (shouldRetryHttp($json)) {
   prepared = {ignore: 'gmail_message_removed'};
 } else if ($json.statusCode !== 200 || message?.id !== claim.message_id || message?.threadId !== claim.thread_id) {
   prepared = {review: 'gmail_get_failed'};
-} else if (!Array.isArray(message.labelIds)) {
+} else if (message.labelIds !== undefined && !Array.isArray(message.labelIds)) {
   prepared = {review: 'gmail_labels_unavailable'};
-} else if (!message.labelIds.includes('INBOX') || message.labelIds.some(label => ['SPAM', 'TRASH', 'DRAFT'].includes(label))) {
+// Gmail omits labelIds when a message has no labels, so it is not in the Inbox.
+} else if (!message.labelIds?.includes('INBOX') || message.labelIds.some(label => ['SPAM', 'TRASH', 'DRAFT'].includes(label))) {
   prepared = {ignore: 'outside_inbox'};
 } else {
   try {
