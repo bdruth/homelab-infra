@@ -1,0 +1,12 @@
+[Unit]
+Description=Run one bounded Gmail triage first-pass batch
+Wants=n8n.service
+After=n8n.service
+ConditionPathExists=/var/lib/n8n-email-triage/rollout-serial/run.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/var/lib/n8n-email-triage/rollout-serial/run.env
+ExecStart=/usr/bin/bash /var/lib/n8n-email-triage/rollout-serial/run-serial-backfill.sh
+TimeoutStartSec=15min
+TimeoutStopSec=9min

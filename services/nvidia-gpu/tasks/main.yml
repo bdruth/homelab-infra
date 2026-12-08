@@ -29,6 +29,12 @@
   ansible.builtin.import_tasks: n8n.yml
   when: install_n8n | bool
 
+- name: Import private Colibri email triage tasks
+  ansible.builtin.import_tasks: colibri_email_triage.yml
+  when:
+    - install_n8n | bool
+    - install_colibri_email_triage | bool
+
 - name: Import Whisper ASR Webservice tasks
   ansible.builtin.import_tasks: whisper_asr.yml
   when: install_whisper_asr | bool
