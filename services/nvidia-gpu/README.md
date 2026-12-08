@@ -145,6 +145,7 @@ cc -O2 -ffunction-sections -fdata-sections -I "$pilot_dir/colibri-v2.2.0/c" \
 - Temporary Gmail and Colibri errors return the message to the queue with a delay. A pending live retry keeps new backlog claims on hold until the live message is resolved. After three unsuccessful attempts, the message appears in the processing-failure view.
 - After full coverage, Colibri can retry one invalid citation within the existing token and time budgets. The retry must return the same actionable category with an exact quote from that window. Unrecovered citations remain visible in Processing Failures.
 - A notice that only says someone sent a message on another service, without the message text, is classified routine. The archive workflow then removes it from the Inbox.
+- Every 15 minutes the cleanup workflow closes processing failures for messages that have left the Inbox or no longer exist. It reads only Gmail labels and leaves a failure in place when that read fails. Generate it with `node email-triage/build-failure-cleanup.mjs <gmail-read-credential-id> <postgres-credential-id> email_triage_rollout`.
 - The [dashboard](https://n8n.cusack-ruth.name/webhook/gmail-triage) is a read-only page with Needs Attention, processing failures, and health. It reads the `email_triage_rollout` schema and has its own n8n Basic Auth login. Generate it with `node email-triage/build-dashboard.mjs <postgres-credential-id> <login-credential-id>`.
 
 **Operating Gmail triage**
