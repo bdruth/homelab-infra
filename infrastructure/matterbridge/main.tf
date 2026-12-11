@@ -30,7 +30,7 @@ resource "null_resource" "run_ansible_playbook" {
     working_dir = path.module
   }
   provisioner "local-exec" {
-    command     = "ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i '${module.matterbridge_lxc.lxc_ip_addr},' -u root --private-key '${var.ssh_priv_key_path}' -e 'ansible_python_interpreter=/usr/bin/python3' ../../services/matterbridge/main.yml"
+    command     = "bash ../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.matterbridge_lxc.lxc_ip_addr},' -u root -e 'ansible_python_interpreter=/usr/bin/python3' ../../services/matterbridge/main.yml"
     working_dir = path.module
   }
 }

@@ -1,5 +1,5 @@
 variable "lxc_ip_addr" {
-  description = "container ip address"
+  description = "Static IPv4 address, or null to use DHCP"
   type        = string
 }
 
@@ -17,6 +17,24 @@ variable "lxc_hwaddr" {
 variable "lxc_hostname" {
   description = "container hostname"
   type        = string
+}
+
+variable "lxc_target_node" {
+  description = "Proxmox node hosting the container"
+  type        = string
+  default     = "proxmox-main"
+}
+
+variable "lxc_cores" {
+  description = "CPU cores available to the container"
+  type        = number
+  default     = null
+}
+
+variable "lxc_nesting" {
+  description = "Enable nested container features"
+  type        = bool
+  default     = true
 }
 
 variable "lxc_memory" {

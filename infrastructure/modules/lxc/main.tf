@@ -1,8 +1,14 @@
 terraform {
+  required_version = ">= 1.9.1, < 2.0.0"
+
   required_providers {
+    random = {
+      source  = "hashicorp/random"
+      version = ">= 3.7.2"
+    }
     proxmox = {
       source  = "telmate/proxmox"
-      version = "3.0.1-rc8"
+      version = "3.0.2-rc10"
     }
   }
 }
@@ -15,8 +21,9 @@ resource "random_password" "root_password" {
 
 resource "proxmox_lxc" "container" {
   features {
-    nesting = true
+    nesting = var.lxc_nesting
   }
+  cores    = var.lxc_cores
   hostname = var.lxc_hostname
   memory   = var.lxc_memory
   swap     = var.lxc_swap
@@ -24,8 +31,8 @@ resource "proxmox_lxc" "container" {
   network {
     name   = "eth0"
     bridge = "vmbr0"
-    ip     = "${var.lxc_ip_addr}/24"
-    gw     = var.lxc_gw_addr
+    ip     = var.lxc_ip_addr == null ? "dhcp" : "${var.lxc_ip_addr}/24"
+    gw     = var.lxc_ip_addr == null ? null : var.lxc_gw_addr
     ip6    = "auto"
     hwaddr = var.lxc_hwaddr
   }
@@ -47,7 +54,7 @@ resource "proxmox_lxc" "container" {
   start           = true
   onboot          = var.lxc_onboot
   pool            = "terraform-prov-pool"
-  target_node     = "proxmox-main"
+  target_node     = var.lxc_target_node
   unprivileged    = true
 
   dynamic "mountpoint" {

@@ -1,7 +1,8 @@
 # LXC 105 is the live NUT server every UPS client depends on. It predates
-# this stack's state (a partial 2024 import) and carries hand-added USB
-# passthrough (dev0/dev1 for both APC UPSes) that the telmate provider can't
-# manage, so a replacement would come back without its UPSes. This resource
+# this stack's state (a partial 2024 import). The host's lxc-usb-mapper.service
+# discovers both APC UPSes, assigns dev0/dev1, and starts CT 105. Proxmox
+# guest autostart is disabled so the mapper can set the devices first.
+# The Telmate provider cannot manage these USB assignments. This resource
 # therefore describes the container exactly as it runs and the plan must stay
 # at "No changes": never let an apply replace or even update it.
 #
@@ -18,7 +19,7 @@ resource "proxmox_lxc" "ups_monitoring" {
   target_node  = "proxmox-main"
   hostname     = "ups-monitoring"
   unprivileged = true
-  onboot       = true
+  onboot       = false
   cores        = 2
   memory       = 512
   swap         = 512

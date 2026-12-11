@@ -13,6 +13,20 @@ variable "gw_addr" {
   type        = string
 }
 
+variable "target_node" {
+  description = "Proxmox node for the Pi-hole container"
+  type        = string
+  default     = "proxmox-main"
+  nullable    = false
+}
+
+variable "storage_pool" {
+  description = "Proxmox storage for the Pi-hole container's root disk"
+  type        = string
+  default     = "local"
+  nullable    = false
+}
+
 variable "ssh_public_keys" {
   description = "SSH public key(s) to install in LXC"
   type        = string
