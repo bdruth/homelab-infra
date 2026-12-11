@@ -9,6 +9,10 @@ name: DNS Infrastructure Deployment
       - "services/pihole/**"
       - "infrastructure/dns/**"
       - "infrastructure/modules/**"
+      - "infrastructure/check-deployment-plan.py"
+      - "infrastructure/ansible-provision.sh"
+      - ".gitea/ssh_known_hosts"
+      - ".gitea/deployment-key.sh"
       - "deploy.sh"
       - "pkgx-deploy.sh"
       - "setup-ansible.sh"
@@ -21,35 +25,46 @@ name: DNS Infrastructure Deployment
 jobs:
   infrastructure-deploy:
     runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Unlock git-crypt
-        if: ${{ vars.isLocal != 'true' }}
-        uses: sliteteam/github-action-git-crypt-unlock@1.3.0
-        env:
-          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
-
       - name: setup-pkgx
-        uses: pkgxdev/setup@v4
+        uses: pkgxdev/setup@4d4ae97af87ccb39ab8be4e073dea697fef2c6f7 # v5.0.0
         with:
+          version: "2.11.1"
           +: ssh
 
       - name: Install dependencies
         run: |
           apt-get update
-          apt-get install -y dnsutils netcat-traditional
+          apt-get install -y dnsutils netcat-traditional git-crypt=0.7.0-0.1
+
+      - name: Unlock git-crypt
+        if: ${{ vars.isLocal != 'true' }}
+        env:
+          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
+        run: |
+          set +x
+          set -euo pipefail
+          : "${GIT_CRYPT_KEY:?git-crypt deployment key is missing}"
+          export -n GIT_CRYPT_KEY
+          printf '%s' "$GIT_CRYPT_KEY" | base64 --decode >/dev/null
+          printf '%s' "$GIT_CRYPT_KEY" | base64 --decode | git-crypt unlock /dev/stdin
 
       - name: Deploy DNS infrastructure
         run: |
-          mkdir -p ~/.ssh
-          echo '${{ secrets.SSH_PRIVATE_KEY }}' > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
+          source .gitea/deployment-key.sh
           ./pkgx-deploy.sh
         env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           PM_API_TOKEN_SECRET: ${{ secrets.PM_API_TOKEN_SECRET }}
           PM_API_TOKEN_ID: ${{ secrets.PM_API_TOKEN_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}

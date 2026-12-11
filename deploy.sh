@@ -1,50 +1,56 @@
 #!/bin/bash
 # shellcheck disable=SC2154
+set -euo pipefail
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
-"${SCRIPT_DIR}"/setup-ansible.sh || exit 1
+"${SCRIPT_DIR}"/setup-ansible.sh
 
 tofu --version
 
-test_dns () {
+apply_checked_plan () (
+  local plan_dir plan_file
+  umask 077
+  plan_dir=$(mktemp -d "${TMPDIR:-/tmp}/homelab-tofu-plan.XXXXXXXX")
+  trap 'rm -rf -- "$plan_dir"' EXIT
+  plan_file="$plan_dir/deployment.tfplan"
+
+  "$@" plan -input=false -out="$plan_file" >"$plan_dir/plan.log"
+  tofu show -json "$plan_file" | python3 "${SCRIPT_DIR}/infrastructure/check-deployment-plan.py"
+  tofu apply -input=false "$plan_file"
+)
+
+test_dns () (
   set +x
-  local DNS_IP="$1";
-  local host="$2";
-  # Use dig to look up DNS for api.github.com, on error, loop 5 times and wait 10 seconds between each
+  local DNS_IP="$1" host="$2" answer i
   for i in {1..5}; do
     echo -n "Try ($i) of 5 to find DNS for $host ($DNS_IP): "
-    # Check provided IP
-    if dig "$host" @"$DNS_IP" +short; then
-      # Check default lookup
+    if answer=$(dig "$host" @"$DNS_IP" +short) && [[ -n "$answer" ]]; then
+      printf '%s\n' "$answer"
       echo -n "Try ($i) of 5 to find DNS for $host (default): "
-      if dig "$host" +short; then
-        return
-      else
-        sleep 10
+      if answer=$(dig "$host" +short) && [[ -n "$answer" ]]; then
+        printf '%s\n' "$answer"
+        exit 0
       fi
-    else
-      sleep 10
     fi
+    if (( i < 5 )); then sleep 10; fi
   done
-  echo "DNS Test Failed to retrieve $host for $DNS_IP"
+  echo "DNS Test Failed to retrieve $host for $DNS_IP" >&2
   exit 1
-}
+)
 
-set -e
 cd "${SCRIPT_DIR}/infrastructure/dns/pihole"
-./tofu-ns.sh blue apply --auto-approve
+apply_checked_plan ./tofu-ns.sh blue
 pihole_blue_ip=$(./tofu-ns.sh blue output -raw pihole_ip | tail -n 1)
 test_dns "$pihole_blue_ip" "api.github.com"
-./tofu-ns.sh green apply --auto-approve
+apply_checked_plan ./tofu-ns.sh green
 pihole_green_ip=$(./tofu-ns.sh green output -raw pihole_ip | tail -n 1)
 test_dns "$pihole_green_ip" "api.github.com"
 
 cd "${SCRIPT_DIR}/infrastructure/dns/dns-ha"
 set -x
-tofu init -backend-config=config.s3.tfbackend -upgrade -reconfigure
-# tofu plan
-tofu apply --auto-approve
+tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
+apply_checked_plan tofu
 dns_ha_1_ip=$(tofu output -raw dns_ha_1_ip | tail -n 1)
 test_dns "$dns_ha_1_ip" "api.github.com"
 dns_ha_2_ip=$(tofu output -raw dns_ha_2_ip | tail -n 1)
@@ -55,15 +61,15 @@ dns_vip=$(tofu output -raw dns_vip | tail -n 1)
 test_dns "$dns_vip" "api.github.com"
 
 cd "${SCRIPT_DIR}/infrastructure/matterbridge"
-tofu init -backend-config=config.s3.tfbackend -upgrade -reconfigure
-tofu apply --auto-approve
+tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
+apply_checked_plan tofu
 
 cd "${SCRIPT_DIR}/infrastructure/wakapi"
-tofu init -backend-config=config.s3.tfbackend -upgrade -reconfigure
-tofu apply --auto-approve
+tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
+apply_checked_plan tofu
 
 # Track-only: LXC 105 (the NUT server) has prevent_destroy and
 # ignore_changes = all, so this apply never updates or replaces it.
 cd "${SCRIPT_DIR}/infrastructure/ups-monitoring"
-tofu init -backend-config=config.s3.tfbackend -upgrade -reconfigure
-tofu apply --auto-approve
+tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
+apply_checked_plan tofu
