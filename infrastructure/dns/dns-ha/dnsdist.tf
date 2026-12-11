@@ -33,16 +33,18 @@ module "dns_ha_lxc_1" {
 }
 
 module "dns_ha_lxc_2" {
-  source          = "../../modules/lxc"
-  lxc_hostname    = "dns-ha-2"
-  lxc_ip_addr     = var.dns_ip_addr_2
-  lxc_gw_addr     = var.gw_addr
-  lxc_memory      = "512"
-  lxc_swap        = "0"
-  lxc_onboot      = true
-  lxc_hwaddr      = "BC:24:11:27:F6:82"
-  lxc_nameserver  = "127.0.0.1 192.168.7.4"
-  ssh_public_keys = var.ssh_public_keys
+  source           = "../../modules/lxc"
+  lxc_hostname     = "dns-ha-2"
+  lxc_target_node  = "imac-pro-pve"
+  lxc_storage_pool = "synology1"
+  lxc_ip_addr      = var.dns_ip_addr_2
+  lxc_gw_addr      = var.gw_addr
+  lxc_memory       = "512"
+  lxc_swap         = "0"
+  lxc_onboot       = true
+  lxc_hwaddr       = "BC:24:11:27:F6:82"
+  lxc_nameserver   = "127.0.0.1 192.168.7.4"
+  ssh_public_keys  = var.ssh_public_keys
 }
 
 locals {
@@ -89,7 +91,7 @@ resource "null_resource" "install_dnsdist_1" {
     working_dir = path.module
   }
   provisioner "local-exec" {
-    command     = "ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i '${module.dns_ha_lxc_1.lxc_ip_addr},' -u root --private-key ${var.ssh_priv_key_path} ../../../services/dnsdist/main.yml -e '{\"dns_ip_addrs\":${jsonencode(local.dns_ip_addrs)}}' -e '${local.vrrp_node_1}' -e 'ansible_python_interpreter=/usr/bin/python3'"
+    command     = "bash ../../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.dns_ha_lxc_1.lxc_ip_addr},' -u root ../../../services/dnsdist/main.yml -e '{\"dns_ip_addrs\":${jsonencode(local.dns_ip_addrs)}}' -e '${local.vrrp_node_1}' -e 'dnsdist_graylog_tcp_forwarding=true' -e 'ansible_python_interpreter=/usr/bin/python3'"
     working_dir = path.module
   }
 }
@@ -118,7 +120,7 @@ resource "null_resource" "install_dnsdist_2" {
     working_dir = path.module
   }
   provisioner "local-exec" {
-    command     = "ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i '${module.dns_ha_lxc_2.lxc_ip_addr},' -u root --private-key ${var.ssh_priv_key_path} ../../../services/dnsdist/main.yml -e '{\"dns_ip_addrs\":${jsonencode(local.dns_ip_addrs)}}' -e '${local.vrrp_node_2}' -e 'ansible_python_interpreter=/usr/bin/python3'"
+    command     = "bash ../../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.dns_ha_lxc_2.lxc_ip_addr},' -u root ../../../services/dnsdist/main.yml -e '{\"dns_ip_addrs\":${jsonencode(local.dns_ip_addrs)}}' -e '${local.vrrp_node_2}' -e 'dnsdist_graylog_tcp_forwarding=true' -e 'ansible_python_interpreter=/usr/bin/python3'"
     working_dir = path.module
   }
 }

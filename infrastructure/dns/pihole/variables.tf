@@ -8,6 +8,18 @@ variable "pihole_ip" {
   type        = string
 }
 
+variable "pihole_target_node" {
+  description = "Proxmox node for this Pi-hole container"
+  type        = string
+  default     = null
+}
+
+variable "pihole_storage_pool" {
+  description = "Proxmox storage for this Pi-hole container's root disk"
+  type        = string
+  default     = null
+}
+
 variable "ssh_priv_key_path" {
   description = "path to SSH private key"
   type        = string
