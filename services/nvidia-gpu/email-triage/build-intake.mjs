@@ -66,11 +66,14 @@ for (const [index, {json: response}] of replies.entries()) {
     continue;
   }
   if (response.statusCode !== 200 || !m || m.id !== id || typeof m.threadId !== 'string'
-      || typeof m.internalDate !== 'string' || !/^[0-9]{1,15}$/.test(m.internalDate) || !Array.isArray(m.labelIds)) {
+      || typeof m.internalDate !== 'string' || !/^[0-9]{1,15}$/.test(m.internalDate)
+      || (m.labelIds !== undefined && !Array.isArray(m.labelIds))) {
     const status = Number.isInteger(response.statusCode) ? response.statusCode : 'missing';
     throw new Error('Gmail metadata incomplete (HTTP status ' + status + '); cursor retained.');
   }
-  if (!m.labelIds.includes('INBOX') || m.labelIds.some(label => ['SPAM','TRASH','DRAFT'].includes(label))) {
+  // Gmail omits labelIds when a message has no labels, so it is not in the Inbox.
+  const labels = m.labelIds ?? [];
+  if (!labels.includes('INBOX') || labels.some(label => ['SPAM','TRASH','DRAFT'].includes(label))) {
     if (page.snapshot) messages.push({message_id: m.id, snapshot_status: 'outside_inbox_before_metadata'});
     continue;
   }
