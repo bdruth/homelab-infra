@@ -8,12 +8,12 @@ const workflow = JSON.parse(execFileSync(process.execPath, ['build-failure-clean
   { cwd, encoding: 'utf8' }));
 const code = name => workflow.nodes.find(node => node.name === name).parameters.jsCode;
 
-// Run the selection node for one response per failure, as n8n does.
+// Run the selection node for one response per review, as n8n does.
 const select = responses => {
-  const failures = responses.map((_, index) => ({ json: { message_id: `m${index}` } }));
+  const reviews = responses.map((_, index) => ({ json: { message_id: `m${index}` } }));
   const input = { all: () => responses.map(json => ({ json })) };
   return new Function('$', '$input', code('Select messages that left the Inbox'))(
-    () => ({ all: () => failures }), input).map(item => item.json);
+    () => ({ all: () => reviews }), input).map(item => item.json);
 };
 const found = (index, labelIds) => ({ statusCode: 200, body: { id: `m${index}`, labelIds } });
 
@@ -32,7 +32,7 @@ test('only messages that left the Inbox are closed', () => {
   ]);
 });
 
-test('an unreadable or mismatched response leaves the failure in place', () => {
+test('an unreadable or mismatched response leaves the review in place', () => {
   assert.deepEqual(select([
     { statusCode: 500 },
     { statusCode: 401, body: {} },
@@ -43,6 +43,6 @@ test('an unreadable or mismatched response leaves the failure in place', () => {
 });
 
 test('an empty ledger result reads nothing from Gmail', () => {
-  const rows = new Function('$input', code('Keep failure rows'));
+  const rows = new Function('$input', code('Keep review rows'));
   assert.deepEqual(rows({ all: () => [{ json: { success: true } }] }), []);
 });
