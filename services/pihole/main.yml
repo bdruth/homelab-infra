@@ -164,6 +164,74 @@
       until: stubby_probe.stdout is search('\d+\.\d+\.\d+\.\d+')
       when: stubby_enabled | default(false) | bool
 
+    ## unbound sits between Pi-hole and stubby, so it must also be up before
+    ## pihole.toml is templated. See the comment on `upstreams` in vars/main.yml.
+    - name: Install unbound (re-encodes stubby's uncompressed replies)
+      ansible.builtin.apt:
+        pkg:
+          - unbound
+        install_recommends: false
+        state: present
+      when: unbound_enabled | default(false) | bool
+
+    ## The package's root-auto-trust-anchor-file.conf points at a key that is not
+    ## created because validation is off here (NextDNS already validates), and it
+    ## makes unbound-checkconf fail.
+    - name: Remove the packaged DNSSEC trust anchor include
+      ansible.builtin.file:
+        path: /etc/unbound/unbound.conf.d/root-auto-trust-anchor-file.conf
+        state: absent
+      when: unbound_enabled | default(false) | bool
+      register: unbound_anchor_conf
+
+    - name: Configure unbound
+      ansible.builtin.template:
+        src: unbound.conf.j2
+        dest: /etc/unbound/unbound.conf.d/pihole-stubby.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: unbound-checkconf %s
+      when: unbound_enabled | default(false) | bool
+      register: unbound_conf
+
+    ## The packaged default listens on 127.0.0.1@53, which pihole-FTL already
+    ## holds, so the service cannot bind until our config lands.
+    - name: Enable and restart unbound # noqa: no-handler
+      ansible.builtin.service:
+        name: unbound
+        state: restarted
+        enabled: true
+      when:
+        - unbound_enabled | default(false) | bool
+        - unbound_conf.changed or unbound_anchor_conf.changed
+
+    - name: Verify unbound resolves through stubby before Pi-hole depends on it
+      ansible.builtin.command: >-
+        dig +short +timeout=3 +tries=2
+        @127.0.0.1 -p {{ unbound_listen_port }} github.com A
+      register: unbound_probe
+      changed_when: false
+      retries: 5
+      delay: 3
+      until: unbound_probe.stdout is search('\d+\.\d+\.\d+\.\d+')
+      when: unbound_enabled | default(false) | bool
+
+    ## Regression check for the bug unbound exists to fix. A plain UDP query with
+    ## no EDNS for a name with many records must come back with answers, not
+    ## truncated (flag `tc`) and empty. +ignore stops dig retrying over TCP, which
+    ## is exactly the recovery the affected devices lack.
+    - name: Verify large answers are not truncated for non-EDNS UDP clients
+      ansible.builtin.command: >-
+        dig +noedns +ignore +timeout=3 +tries=2
+        @127.0.0.1 -p {{ unbound_listen_port }} security-app.eufylife.com A
+      register: unbound_tc_probe
+      changed_when: false
+      failed_when: >-
+        unbound_tc_probe.stdout is search('flags:[^;]*\btc\b')
+        or unbound_tc_probe.stdout is not search('ANSWER: [1-9]')
+      when: unbound_enabled | default(false) | bool
+
     # FTL rewrites comments and formatting when it saves pihole.toml. Compare
     # parsed values so those cosmetic differences do not restart both DNS nodes.
     - name: Render desired Pi-hole configuration for semantic comparison

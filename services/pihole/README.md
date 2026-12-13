@@ -10,6 +10,28 @@ This Ansible playbook installs and configures Pi-hole on a remote host.
 - Backups configuration to S3 bucket
 - Manages blocklists, allow/deny entries, groups and clients as repo state
 
+## Upstream resolver chain
+
+```text
+client -> dnsdist (192.168.7.3) -> Pi-hole :53 -> unbound :5454 -> stubby :5453 (DoT) -> NextDNS
+```
+
+stubby does the encrypted hop to NextDNS but builds replies **without DNS name
+compression**. An answer with many records (the Eufy API hosts, S3 and ELB names:
+a CNAME plus 7-9 A records) grows from about 240 to over 700 bytes. Clients that
+do not use EDNS are limited to 512 bytes over UDP, so stubby answered them with
+`TC=1` and no records. Anything that does not retry over TCP, which includes many
+IoT devices, never resolved those names. A new Eufy Indoor Cam E30 looped on
+`security-app.eufylife.com` and failed setup with "failed to connect to the
+network" until unbound was added in December 2026.
+
+`dig` hides this because it silently retries truncated replies over TCP. To test,
+use `dig +noedns +ignore` against the port you care about and look for `tc` in the
+flags. `main.yml` runs that check against unbound on every deploy.
+
+Do not point `upstreams` at stubby directly. If unbound is ever removed, the
+same truncation comes back for those clients.
+
 ## Blocking configuration
 
 Blocklists and allow/deny entries live in `vars/main.yml` and are reconciled into
