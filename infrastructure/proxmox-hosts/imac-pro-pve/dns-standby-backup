@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Nightly backup of the standby DNS containers (CT103, CT114) from imac-pro-pve to proxmox-main.
+# Streams the archive so nothing but vzdump's temporary copy touches this node's disk.
+# Installed 2026-12-07, see Beads homelab-infra-ar5. Not yet managed by IaC.
+set -euo pipefail
+# Keep the default umask here: vzdump's temporary folder must stay readable by the
+# unprivileged container user. The remote copy sets umask 077 itself.
+umask 022
+
+disk=/mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
+dest=$disk/proxmox-backup-pilot/dns-standby-nightly
+keep=7
+notify=${NOTIFY:-notification-system}
+remote=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15
+  -o StrictHostKeyChecking=yes -o HostKeyAlias=proxmox-main
+  -o UserKnownHostsFile=/etc/pve/nodes/proxmox-main/ssh_known_hosts
+  -o GlobalKnownHostsFile=/dev/null root@192.168.7.139)
+
+# Refuse to write if the backup disk is not mounted, so the root disk cannot fill.
+"${remote[@]}" "mountpoint -q $disk && install -d -m 0700 $dest" </dev/null
+
+stamp=$(date +%Y%m%d-%H%M%S)
+status=0
+for id in 103 114; do
+  file=$dest/vzdump-lxc-$id-$stamp.tar.zst
+  if vzdump "$id" --mode suspend --compress zstd --zstd 2 --stdout 1 --tmpdir /var/tmp \
+      --bwlimit 24576 --quiet 1 --notification-mode "$notify" </dev/null |
+    "${remote[@]}" "umask 077; cat > $file.part" &&
+    "${remote[@]}" "zstd -tq $file.part && mv $file.part $file" </dev/null; then
+    "${remote[@]}" "ls -1t $dest/vzdump-lxc-$id-*.tar.zst | tail -n +$((keep + 1)) | xargs -r rm -f --" </dev/null
+    echo "CT$id backed up to $file"
+  else
+    echo "CT$id backup FAILED" >&2
+    "${remote[@]}" "rm -f $file.part" </dev/null || true
+    status=1
+  fi
+done
+exit "$status"

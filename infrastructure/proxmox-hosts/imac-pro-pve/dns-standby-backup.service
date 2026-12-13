@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up standby DNS containers to proxmox-main
+After=pve-cluster.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dns-standby-backup
+TimeoutStartSec=2h
+Nice=10

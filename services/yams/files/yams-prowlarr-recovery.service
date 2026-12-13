@@ -1,0 +1,9 @@
+[Unit]
+Description=Pair the native Prowlarr backup with its Definitions cache
+RequiresMountsFor=/opt/yams/config/prowlarr /var/backups
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/prowlarr-recovery-pair.py
+UMask=0077
+Nice=10

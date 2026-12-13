@@ -1,0 +1,7 @@
+---
+- name: Manage lifecycle ordering of the existing Ubuntu-22 YAMS stack
+  hosts: ubuntu-22
+  become: true
+  gather_facts: false
+  roles:
+    - yams

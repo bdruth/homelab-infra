@@ -1,0 +1,115 @@
+---
+- name: Read the existing YAMS unit identity # noqa: command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=FragmentPath
+      - --property=WorkingDirectory
+      - --property=User
+      - yams-bruth.service
+  register: yams_unit
+  changed_when: false
+  check_mode: false
+
+- name: Require the existing Ubuntu-22 YAMS service
+  ansible.builtin.assert:
+    that:
+      - "'FragmentPath=/etc/systemd/system/yams-bruth.service' in yams_unit.stdout_lines"
+      - "'WorkingDirectory=/opt/yams' in yams_unit.stdout_lines"
+      - "'User=bruth' in yams_unit.stdout_lines"
+    fail_msg: Expected the existing rootless YAMS service on Ubuntu-22.
+
+- name: Read the existing YAMS environment and Compose file permissions
+  ansible.builtin.stat:
+    path: "/opt/yams/{{ item }}"
+    follow: false
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  loop:
+    - .env
+    - docker-compose.yaml
+    - docker-compose.custom.yaml
+  register: yams_config_files
+
+- name: Keep existing YAMS environment and Compose files private
+  ansible.builtin.file:
+    path: "{{ item.stat.path }}"
+    state: file
+    mode: "0600"
+    follow: false
+  loop: "{{ yams_config_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - item.stat.isreg | default(false)
+    - item.stat.pw_name | default('') == 'bruth'
+
+- name: Install the YAMS storage wait and ordered stop scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+    validate: /bin/sh -n %s
+  loop:
+    - yams-wait-storage
+    - yams-compose-stop
+
+# The Compose files hold API keys and are not templated by this role. Only
+# this one line is managed, and diffs stay off so no key reaches the output.
+- name: Give PostgreSQL a 75 second Compose stop grace period
+  ansible.builtin.lineinfile:
+    path: /opt/yams/docker-compose.custom.yaml
+    insertafter: '^    container_name: bitmagnet-postgres$'
+    regexp: '^\s*stop_grace_period: .* # postgres fast shutdown window'
+    line: "    stop_grace_period: 75s # postgres fast shutdown window, see /usr/local/sbin/yams-compose-stop"
+    owner: bruth
+    group: bruth
+    mode: "0600"
+    backup: true
+  diff: false
+  register: yams_postgres_grace
+
+- name: Check that the YAMS Compose configuration still parses # noqa: command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - bruth
+      - --
+      - /usr/bin/docker
+      - compose
+      - config
+      - --quiet
+    chdir: /opt/yams
+  changed_when: false
+  when: yams_postgres_grace.changed and not ansible_check_mode
+
+- name: Create the YAMS service drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/yams-bruth.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the YAMS lifecycle drop-in
+  ansible.builtin.copy:
+    src: 50-lifecycle.conf
+    dest: /etc/systemd/system/yams-bruth.service.d/50-lifecycle.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Reload YAMS systemd configuration
+
+- name: Keep a daily Prowlarr recovery pair
+  ansible.builtin.import_tasks: prowlarr_recovery.yml
+  tags: yams-prowlarr-recovery
+
+- name: Report bitmagnet PostgreSQL health and weekly index checks to InfluxDB
+  ansible.builtin.import_tasks: postgres_monitor.yml
+  tags: yams-postgres-monitor

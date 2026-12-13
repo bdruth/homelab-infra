@@ -1,0 +1,12 @@
+[Unit]
+Description=bitmagnet PostgreSQL indexcheck report to InfluxDB
+After=network-online.target yams-bruth.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=bruth
+ExecStart=/usr/local/libexec/homelab-pg-monitor/homelab-pg-indexcheck.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=4h

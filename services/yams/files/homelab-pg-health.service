@@ -1,0 +1,10 @@
+[Unit]
+Description=bitmagnet PostgreSQL health report to InfluxDB
+After=network-online.target yams-bruth.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=bruth
+ExecStart=/usr/local/libexec/homelab-pg-monitor/homelab-pg-health.sh
+

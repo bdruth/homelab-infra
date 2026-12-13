@@ -1,0 +1,38 @@
+---
+- name: Create the private Prowlarr recovery directory
+  ansible.builtin.file:
+    path: /var/backups/yams-prowlarr
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the Prowlarr recovery script
+  ansible.builtin.copy:
+    src: prowlarr-recovery-pair.py
+    dest: /usr/local/sbin/prowlarr-recovery-pair.py
+    owner: root
+    group: root
+    mode: "0644"
+    validate: >-
+      /usr/bin/python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' %s
+
+- name: Install the Prowlarr recovery units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - yams-prowlarr-recovery.service
+    - yams-prowlarr-recovery.timer
+  register: yams_prowlarr_recovery_units
+
+- name: Enable the daily Prowlarr recovery timer
+  ansible.builtin.systemd_service:
+    name: yams-prowlarr-recovery.timer
+    daemon_reload: "{{ yams_prowlarr_recovery_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if yams_prowlarr_recovery_units.changed else 'started' }}"
+  when: not (ansible_check_mode and yams_prowlarr_recovery_units.changed)

@@ -1,0 +1,4 @@
+---
+- name: Reload YAMS systemd configuration
+  ansible.builtin.systemd_service:
+    daemon_reload: true

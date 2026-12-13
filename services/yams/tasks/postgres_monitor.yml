@@ -1,0 +1,59 @@
+---
+# Reports from the bitmagnet PostgreSQL database to InfluxDB. The Grafana rules in the
+# "Bitmagnet PostgreSQL" group read them (homelab-infra-0jc has the design and thresholds).
+# The InfluxDB write login is NOT in this repository. Stage it once as
+# /usr/local/etc/homelab-pg-monitor.curl (owner root, group bruth, mode 0640, one line: user = "name:password").
+- name: Check that the InfluxDB write login for the PostgreSQL monitor is staged
+  ansible.builtin.stat:
+    path: /usr/local/etc/homelab-pg-monitor.curl
+  register: yams_pg_monitor_cred
+
+- name: Stop when the InfluxDB write login is missing
+  ansible.builtin.assert:
+    that: yams_pg_monitor_cred.stat.exists or ansible_check_mode
+    fail_msg: /usr/local/etc/homelab-pg-monitor.curl is missing; see the comment at the top of tasks/postgres_monitor.yml
+
+- name: Create the PostgreSQL monitor directory
+  ansible.builtin.file:
+    path: /usr/local/libexec/homelab-pg-monitor
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the PostgreSQL monitor scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/libexec/homelab-pg-monitor/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+    validate: /bin/bash -n %s
+  loop:
+    - homelab-pg-health.sh
+    - homelab-pg-indexcheck.sh
+
+- name: Install the PostgreSQL monitor units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - homelab-pg-health.service
+    - homelab-pg-health.timer
+    - homelab-pg-indexcheck.service
+    - homelab-pg-indexcheck.timer
+  register: yams_pg_monitor_units
+
+- name: Enable the PostgreSQL monitor timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    daemon_reload: "{{ yams_pg_monitor_units.changed }}"
+    enabled: true
+    state: started
+  loop:
+    - homelab-pg-health.timer
+    - homelab-pg-indexcheck.timer
+  when: not (ansible_check_mode and yams_pg_monitor_units.changed)

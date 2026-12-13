@@ -1,0 +1,77 @@
+#!/bin/sh
+# Ordered, bounded stop for the rootless YAMS Compose project on Ubuntu-22.
+# Managed by the services/yams Ansible role. yams-bruth.service runs it as
+# bruth (ExecStop), with DOCKER_HOST pointing at the rootless Podman socket.
+#
+# Order: database clients and the other apps first, then PostgreSQL, then
+# gluetun, which owns the network namespace the others share.
+#
+# PostgreSQL first gets a fast shutdown (SIGINT, the image's stop signal).
+# On 2026-12-09 a backend never exited after a fast shutdown request, while
+# the database was logging GIN index corruption, and the runtime SIGKILLed
+# the container after 600 seconds. If the fast shutdown has not finished
+# after PG_FAST_WAIT seconds, this script records the postgres processes and
+# sends SIGQUIT (immediate shutdown) so the postmaster ends its own children
+# and exits. The runtime SIGKILL at PG_STOP_TIMEOUT is the last resort.
+set -u
+
+PROJECT_DIR=/opt/yams
+APPS="bitmagnet media-cleaner qbittorrent prowlarr radarr bazarr sonarr"
+ALL_SERVICES="gluetun postgres $APPS"
+APP_TIMEOUT=20
+PG_CONTAINER=bitmagnet-postgres
+PG_FAST_WAIT=${PG_FAST_WAIT:-60}
+PG_STOP_TIMEOUT=${PG_STOP_TIMEOUT:-75}
+NET_TIMEOUT=20
+
+log() {
+    printf 'yams-stop: %s\n' "$*"
+}
+
+stop_postgres() {
+    container=$1
+    status=$(docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null)
+    if [ "$status" != running ]; then
+        log "$container is not running (status: ${status:-missing})"
+        return 0
+    fi
+    pid=$(docker inspect --format '{{.State.Pid}}' "$container")
+    started=$(date +%s)
+    log "fast shutdown of $container (postmaster pid $pid), SIGQUIT after ${PG_FAST_WAIT}s, SIGKILL after ${PG_STOP_TIMEOUT}s"
+    docker stop --time "$PG_STOP_TIMEOUT" "$container" >/dev/null &
+    stop_pid=$!
+    waited=0
+    while kill -0 "$stop_pid" 2>/dev/null && [ "$waited" -lt "$PG_FAST_WAIT" ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if kill -0 "$stop_pid" 2>/dev/null; then
+        log "$container still in fast shutdown after ${waited}s; postgres processes:"
+        ps -o pid,stat,wchan:32,etime,time,args --ppid "$pid" 2>&1 | sed 's/^/yams-stop:   /'
+        log "sending SIGQUIT (immediate shutdown) to postmaster pid $pid"
+        podman unshare kill -QUIT "$pid" || log "SIGQUIT to pid $pid failed"
+    fi
+    wait "$stop_pid"
+    rc=$?
+    exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$container" 2>/dev/null)
+    log "$container stopped in $(($(date +%s) - started))s (stop rc $rc, container exit code ${exit_code:-unknown})"
+}
+
+main() {
+    cd "$PROJECT_DIR" || exit 1
+    began=$(date +%s)
+    log "stopping database clients and apps: $APPS"
+    # Word splitting of the service lists is intended.
+    # shellcheck disable=SC2086
+    docker compose stop --timeout "$APP_TIMEOUT" $APPS
+    stop_postgres "$PG_CONTAINER"
+    log "stopping gluetun and anything still running"
+    # shellcheck disable=SC2086
+    docker compose stop --timeout "$NET_TIMEOUT" $ALL_SERVICES
+    log "finished in $(($(date +%s) - began))s"
+}
+
+# YAMS_STOP_LIB=1 loads the functions without stopping anything (rehearsals).
+if [ "${YAMS_STOP_LIB:-0}" != 1 ]; then
+    main "$@"
+fi

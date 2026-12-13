@@ -1,0 +1,40 @@
+#!/bin/sh
+# Wait for the YAMS data mounts before Compose starts on Ubuntu-22.
+# Managed by the services/yams Ansible role. yams-bruth.service runs it as
+# root (ExecStartPre=+).
+#
+# /mnt/recordings is NFS from the NAS. On the 2026-12-08 boot its only mount
+# attempt failed with "Network is unreachable" right after network-online,
+# and the hard mount dependency left YAMS stopped until a manual start. This
+# script retries the mount instead. If storage is still missing at the
+# deadline it fails, Compose does not start (so nothing writes into the empty
+# mount points on the root filesystem), and the unit's Restart=on-failure
+# tries again.
+set -u
+
+WAIT=${YAMS_STORAGE_WAIT:-300}
+MOUNTS="/mnt/pgdata /mnt/recordings"
+deadline=$(($(date +%s) + WAIT))
+
+all_mounted() {
+    for m in $MOUNTS; do
+        mountpoint -q "$m" || return 1
+    done
+    return 0
+}
+
+while ! all_mounted; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+        echo "yams-storage: storage still missing after ${WAIT}s; not starting YAMS" >&2
+        exit 1
+    fi
+    for m in $MOUNTS; do
+        if ! mountpoint -q "$m"; then
+            unit=$(systemd-escape --path --suffix=mount "$m")
+            echo "yams-storage: $m is not mounted; starting $unit"
+            timeout 90 systemctl start "$unit" || echo "yams-storage: $unit did not start" >&2
+        fi
+    done
+    all_mounted || sleep 10
+done
+echo "yams-storage: mounted: $MOUNTS"
