@@ -1,0 +1,35 @@
+# Managed by Ansible: services/pihole/unbound.conf.j2
+#
+# Local forwarder between Pi-hole and stubby:
+#   Pi-hole (:53) -> unbound (:{{ unbound_listen_port }}) -> stubby (:{{ stubby_listen_port }}, DoT) -> NextDNS
+#
+# Why it exists: stubby (getdns) builds replies without DNS name compression.
+# An answer with many records, such as the Eufy API hosts (a CNAME to an ELB
+# name plus 7-9 A records), grows from about 240 to over 700 bytes. For a client
+# that does not use EDNS the UDP limit is 512 bytes, so stubby returns the reply
+# truncated (TC=1) with no answers. Resolvers that do not retry over TCP, which
+# includes many IoT devices, then never resolve the name. unbound re-encodes the
+# reply compressed, and truncates correctly when it really is too large.
+#
+# stubby is kept for the DoT hop, TLS authentication and query padding.
+#
+# Do not edit on the host; changes will be overwritten on the next deploy.
+
+server:
+  interface: 127.0.0.1@{{ unbound_listen_port }}
+  interface: ::1@{{ unbound_listen_port }}
+  access-control: 127.0.0.0/8 allow
+  access-control: ::1/128 allow
+  do-ip6: yes
+  edns-buffer-size: 1232
+  hide-identity: yes
+  hide-version: yes
+  num-threads: 1
+  # NextDNS already validates DNSSEC; do not validate a second time here.
+  module-config: "iterator"
+  # Required to forward to a loopback address.
+  do-not-query-localhost: no
+
+forward-zone:
+  name: "."
+  forward-addr: 127.0.0.1@{{ stubby_listen_port }}
