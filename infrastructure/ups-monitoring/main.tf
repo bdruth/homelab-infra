@@ -19,7 +19,7 @@ resource "proxmox_lxc" "ups_monitoring" {
   target_node  = "proxmox-main"
   hostname     = "ups-monitoring"
   unprivileged = true
-  onboot       = false
+  onboot       = true
   cores        = 2
   memory       = 512
   swap         = 512
