@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Gmail triage first-pass backfill batches
+
+[Timer]
+OnActiveSec=30s
+# Poll inside the one-minute Colibri worker interval to catch idle handoffs.
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

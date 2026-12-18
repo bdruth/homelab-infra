@@ -1,0 +1,73 @@
+---
+- name: Verify the staged Colibri pilot
+  ansible.builtin.stat:
+    path: "{{ colibri_email_triage_dir }}/{{ item }}"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop:
+    - colibri-v2.2.0/c/qwen38
+    - models/qwen38-flash-next-iq3.colibri/gguf.json
+    - n8n-api.env
+    - prompt-tools/count
+  register: colibri_staged_files
+
+- name: Require a staged model and protected API credential
+  ansible.builtin.assert:
+    that:
+      - colibri_staged_files.results[0].stat.executable | default(false)
+      - colibri_staged_files.results[1].stat.isreg | default(false)
+      - colibri_staged_files.results[2].stat.isreg | default(false)
+      - (colibri_staged_files.results[2].stat.mode | default('')) == '0600'
+      - colibri_staged_files.results[3].stat.executable | default(false)
+    fail_msg: The Colibri pilot model, engine, prompt counter, and mode 0600 API environment file must be staged first.
+
+- name: Create service launcher directory
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the private Colibri launcher
+  ansible.builtin.copy:
+    src: "{{ role_path }}/email-triage/run-colibri-in-n8n.sh"
+    dest: /usr/local/libexec/colibri-email-triage
+    owner: root
+    group: root
+    mode: "0755"
+  register: colibri_email_launcher
+
+- name: Install the local Colibri prompt server
+  ansible.builtin.copy:
+    src: "{{ role_path }}/email-triage/{{ item.src }}"
+    dest: "/usr/local/libexec/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: colibri-prompt-server.py
+      dest: colibri-email-prompt-server.py
+    - src: colibri_review.py
+      dest: colibri_review.py
+  register: colibri_prompt_server
+
+- name: Install the Colibri email triage service
+  ansible.builtin.template:
+    src: colibri-email-triage.service.j2
+    dest: /etc/systemd/system/colibri-email-triage.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: colibri_email_unit
+
+- name: Enable the private inference service
+  ansible.builtin.systemd_service:
+    name: colibri-email-triage.service
+    enabled: true
+    daemon_reload: "{{ colibri_email_unit is changed }}"
+    state: "{{ 'restarted' if colibri_email_unit is changed or colibri_email_launcher is changed or colibri_prompt_server is changed else 'started' }}"
+  when:
+    - start_colibri_email_triage | bool
+    - not ansible_check_mode or colibri_email_unit is not changed

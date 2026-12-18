@@ -1,0 +1,23 @@
+[Unit]
+Description=Colibri inference in the n8n container network namespace
+Requires=n8n.service
+After=n8n.service
+PartOf=n8n.service
+
+[Service]
+Type=simple
+Environment="COLIBRI_PILOT_DIR={{ colibri_email_triage_dir }}"
+Environment="COLIBRI_RUN_USER={{ colibri_email_triage_user }}"
+Environment="COLIBRI_CONTEXT_TOKENS={{ colibri_email_triage_context_tokens }}"
+Environment="COLIBRI_OLLAMA_URL={{ colibri_email_triage_ollama_url }}"
+Environment="COLIBRI_OLLAMA_MODEL={{ colibri_email_triage_ollama_model }}"
+EnvironmentFile={{ colibri_email_triage_dir }}/n8n-api.env
+ExecStart=/usr/bin/bash /usr/local/libexec/colibri-email-triage
+MemoryHigh=17G
+MemoryMax=20G
+MemorySwapMax=0
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
