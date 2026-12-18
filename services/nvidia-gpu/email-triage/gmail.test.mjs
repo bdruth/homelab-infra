@@ -93,3 +93,15 @@ test('Outlook quoted sibling content stays outside the current message', () => {
   assert.equal(prepared.current, 'Thanks for the update.');
   assert.equal(prepared.input.quoted_text_omitted, true);
 });
+
+test('a text/plain part that is really HTML is converted so it fits in review', () => {
+  const style = '<style>' + '.a { color: red; }\n'.repeat(400) + '</style>';
+  const markup = Array.from({ length: 50 }, (_, i) => `<td class="x"><a href="https://shop.example/t?i=${i}">Link ${i}</a></td>`).join('');
+  const normalized = normalizeGmailMessage(message(plain(`Order shipped${style}<p>Your package is on the way.</p>${markup}`)));
+  assert.ok(normalized.body.length < 1500);
+  assert.match(normalized.body, /Your package is on the way\./);
+  assert.doesNotMatch(normalized.body, /color: red/);
+  // Ordinary text that mentions a tag or two is left alone.
+  assert.equal(normalizeGmailMessage(message(plain('Use <b>bold</b> or <i>italics</i> in the form.'))).body,
+    'Use <b>bold</b> or <i>italics</i> in the form.');
+});

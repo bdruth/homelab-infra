@@ -1,6 +1,13 @@
 import { prepare } from './classifier.mjs';
 import { emailHtmlToText } from './html.mjs';
 
+// Some senders put their HTML, style sheet included, in the text/plain part. Tags that make up much of the
+// text mean it should be converted like HTML, or it is too long to review.
+function looksLikeHtml(text) {
+  const tags = text.match(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?>/gi) ?? [];
+  return tags.length >= 10 && tags.join('').length >= text.length / 5;
+}
+
 // Gmail returns inline MIME bodies as base64url. Read only within the current message.
 export function normalizeGmailMessage(message, maxBytes = 256 * 1024) {
   if (typeof message?.id !== 'string' || !message.id
@@ -66,7 +73,7 @@ export function normalizeGmailMessage(message, maxBytes = 256 * 1024) {
     const decoded = Buffer.from(encoded, 'base64url');
     if (decoded.length > maxBytes) return byteLimit;
     const text = decoded.toString('utf8');
-    const extracted = mime === 'text/html' ? emailHtmlToText(text) : { body: text, quoted: false };
+    const extracted = mime === 'text/html' || looksLikeHtml(text) ? emailHtmlToText(text) : { body: text, quoted: false };
     return { ...extracted, bytes: decoded.length, truncated: false, format: mime };
   }
 
