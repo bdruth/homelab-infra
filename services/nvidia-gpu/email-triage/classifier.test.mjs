@@ -162,3 +162,10 @@ test('invalid and incomplete completions fail to manual review', () => {
   for (const response of invalid) assert.equal(classifyResponse(response, email).route, 'review');
   assert.deepEqual(classifyResponse(completion('routine', null), email), { route: 'quiet', category: 'routine' });
 });
+
+test('a Japanese attribution line ends the new message, even when the history is not quoted', () => {
+  const body = 'Dear Mr. Ruth,\n\nPick-up at 10:56 AM is fine.\n\n2026年12月16日(水) 11:02 Brice Ruth <brice@example.com>: \n\n'
+    + 'Our train plans are confirmed.\nOn Tue, Nov 24, 2026 at 8:32 PM <host@example.com> wrote:\nDear Mr. Ruth,\nEarlier history.';
+  assert.equal(prepare({body}).current, 'Dear Mr. Ruth,\n\nPick-up at 10:56 AM is fine.');
+  assert.equal(prepare({body: '2026年12月16日(水) 11:02 Brice Ruth <brice@example.com>:\nOnly history.'}).review, 'quoted_or_empty');
+});

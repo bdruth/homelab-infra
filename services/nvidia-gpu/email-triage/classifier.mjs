@@ -36,7 +36,9 @@ export function prepare(email) {
   const textOnly = (s) => s.normalize('NFC').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replaceAll('<|', '‹|');
   const lines = textOnly(email.body).replace(/\r\n?/g, '\n').split('\n');
   const replyMarker = /^\s*on .{1,250}wrote:\s*$/i;
-  const quoteMarker = /^\s*(?:-{2,}\s*(?:original message|forwarded message)\b|begin forwarded message:)/i;
+  // The last form is the attribution line that Japanese mail clients write, such as
+  // "2026年12月16日(水) 11:02 Name <name@example.com>:", which is often followed by unquoted history.
+  const quoteMarker = /^\s*(?:-{2,}\s*(?:original message|forwarded message)\b|begin forwarded message:|\d{4}年\d{1,2}月\d{1,2}日.{0,60}<[^<>\s]+@[^<>\s]+>\s*[:：]\s*$)/i;
   const quoteStart = lines.findIndex(line => replyMarker.test(line) || quoteMarker.test(line));
   const currentLines = quoteStart === -1 ? lines : lines.slice(0, quoteStart);
   if (quoteStart !== -1 && replyMarker.test(lines[quoteStart])) {
