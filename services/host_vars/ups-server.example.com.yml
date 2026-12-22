@@ -2,8 +2,8 @@
 # Example host-specific variables for UPS server
 # Rename to match your actual hostname
 
-# NUT configuration - this host is the UPS server
-nut_mode: netserver
+# Do not assign the NUT client role to this hand-managed UPS server.
+nut_mode: manual
 
 # This server typically doesn't need watchtower
 # since it's a dedicated UPS monitoring appliance

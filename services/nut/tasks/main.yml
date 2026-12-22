@@ -1,6 +1,39 @@
 ---
 # NUT (Network UPS Tools) setup tasks
 
+- name: Require a NUT monitoring client
+  ansible.builtin.assert:
+    that:
+      - nut_mode == 'netclient'
+    fail_msg: This role configures monitoring clients. Manage the UPS server separately.
+
+- name: Check for an existing NUT configuration
+  ansible.builtin.stat:
+    path: "{{ nut_conf_path }}"
+    follow: true
+  register: nut_existing_config
+
+- name: Detect an existing NUT server configuration
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -Eq
+      - >-
+        ^[[:space:]]*MODE[[:space:]]*=[[:space:]]*["']?netserver["']?([[:space:]]|#|$)
+      - "{{ nut_conf_path }}"
+  register: nut_existing_server
+  changed_when: false
+  failed_when: nut_existing_server.rc not in [0, 1]
+  check_mode: false
+  when: nut_existing_config.stat.exists
+
+- name: Preserve a hand-managed NUT server
+  ansible.builtin.assert:
+    that:
+      - nut_existing_server.rc != 0
+    fail_msg: The existing NUT configuration is in server mode. Manage it separately.
+  when: nut_existing_config.stat.exists
+
 - name: Update apt cache
   ansible.builtin.apt:
     update_cache: true
@@ -36,7 +69,9 @@
     dest: "/etc/nut/notifycmd"
     owner: root
     group: nut
-    mode: "0644"
+    mode: "0640"
+  no_log: true
+  diff: false
   when: nut_mode == 'netclient'
 
 - name: Create upsmon.conf
@@ -47,6 +82,8 @@
     group: nut
     mode: "0640"
   register: upsmon_conf
+  no_log: true
+  diff: false
   when: nut_mode == 'netclient'
 
 - name: Restart nut

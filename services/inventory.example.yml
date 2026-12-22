@@ -25,12 +25,10 @@ all:
       copilot_api_account_type: individual
       copilot_api_rate_limit_seconds: 30
 
-    # Dedicated UPS server
+    # Dedicated UPS server, managed outside the client role
     ups-server.example.com:
       ansible_host: 192.168.1.101
-      host_roles: [nut]
-      # NUT configuration
-      nut_mode: netserver
+      host_roles: []
 
     # Web server with container updates only
     web-server.example.com:
