@@ -29,3 +29,7 @@ certs/
 
 # bd runtime lock
 .beads.gate.lock
+
+# Python bytecode
+__pycache__/
+*.pyc
