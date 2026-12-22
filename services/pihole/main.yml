@@ -7,9 +7,13 @@
   vars:
     setup_vars_path: /etc/pihole/setupVars.conf
     web_password: "{{ lookup('env', 'PIHOLE_WEB_PASSWORD_HASH') }}"
-    pihole_restore_version: v0.1.0
     aws_config_path: /root/.aws/config
     install_backup_crontab: false
+    pihole_backup_notification_path: /root/.pihole-backup-notification
+    pihole_component_repositories:
+      CORE_VERSION: pi-hole
+      WEB_VERSION: web
+      FTL_VERSION: FTL
     pihole_min_free_mb: 1024
     # Reclaim pihole-FTL.db free pages once they pass this size.
     pihole_ftl_db_vacuum_threshold_mb: 512
@@ -45,55 +49,91 @@
           - python3-packaging
         state: present
 
-    - name: Make sure destination dir exists
-      ansible.builtin.file:
-        path: "{{ setup_vars_path | dirname }}"
-        state: directory
-        mode: "0755"
-
-    - name: Create setupVars.conf
-      ansible.builtin.template:
-        src: setupVars.conf.j2
-        dest: "{{ setup_vars_path }}"
-        owner: root
-        group: root
-        mode: "0644"
-
     # Install/update pihole
     - name: Check if pihole is already installed
       ansible.builtin.stat:
         path: /usr/local/bin/pihole
       register: pihole_binary
 
-    - name: Get current pihole version
-      ansible.builtin.command: /usr/local/bin/pihole version --current
-      register: current_version
-      changed_when: false
-      failed_when: false
-      when: pihole_binary.stat.exists
-
-    - name: Get latest pihole version
-      ansible.builtin.uri:
-        url: https://api.github.com/repos/pi-hole/pi-hole/releases/latest
-        return_content: true
-      register: latest_release
-      when: pihole_binary.stat.exists
-
-    - name: Set version comparison facts
+    - name: Set the initial Pi-hole install decision
       ansible.builtin.set_fact:
-        needs_install: >-
-          {{
-            not pihole_binary.stat.exists or
-            (pihole_binary.stat.exists and
-             current_version.stdout is defined and
-             latest_release.json.tag_name is defined and
-             current_version.stdout.split()[1] != latest_release.json.tag_name)
-          }}
+        needs_install: "{{ not pihole_binary.stat.exists }}"
 
-    - name: Run pihole install
-      ansible.builtin.shell: set -o pipefail && curl -L https://install.pi-hole.net | bash /dev/stdin --unattended
-      args:
-        executable: /usr/bin/bash
+    - name: Check the installed Pi-hole components for updates
+      when: pihole_binary.stat.exists and not ansible_check_mode
+      block:
+        - name: Read the Pi-hole component version file
+          ansible.builtin.slurp:
+            src: /etc/pihole/versions
+          register: pihole_versions_file
+
+        - name: Parse the installed Pi-hole component versions
+          ansible.builtin.set_fact:
+            pihole_installed_versions: >-
+              {{ dict(pihole_versions_file.content | b64decode | regex_findall(pihole_version_pattern)) }}
+          vars:
+            pihole_version_pattern: >-
+              (?m)^(CORE_VERSION|WEB_VERSION|FTL_VERSION)=["']?(v?[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?)["']?[ \t]*$
+
+        - name: Require a version for every installed Pi-hole component
+          ansible.builtin.assert:
+            that: pihole_component_repositories.keys() | difference(pihole_installed_versions.keys()) | length == 0
+            fail_msg: Unable to determine the installed Core, Web and FTL versions from /etc/pihole/versions.
+            quiet: true
+
+        - name: Get the latest stable Pi-hole component releases
+          ansible.builtin.uri:
+            url: "https://api.github.com/repos/pi-hole/{{ item.value }}/releases/latest"
+            return_content: true
+          loop: "{{ pihole_component_repositories | dict2items }}"
+          loop_control:
+            label: "{{ item.value }}"
+          register: pihole_latest_releases
+
+        - name: Check whether any Pi-hole component needs updating
+          ansible.builtin.set_fact:
+            needs_install: >-
+              {{ needs_install or (pihole_installed_versions[item.item.key] | regex_replace('^v', '')) !=
+                 (item.json.tag_name | regex_replace('^v', '')) }}
+          loop: "{{ pihole_latest_releases.results }}"
+          loop_control:
+            label: "{{ item.item.value }}"
+
+    - name: Prepare private legacy settings for the Pi-hole installer
+      when: needs_install
+      block:
+        - name: Ensure the installer settings directory exists
+          ansible.builtin.file:
+            path: "{{ setup_vars_path | dirname }}"
+            state: directory
+            mode: "0755"
+
+        - name: Create the installer settings file
+          ansible.builtin.template:
+            src: setupVars.conf.j2
+            dest: "{{ setup_vars_path }}"
+            owner: root
+            group: root
+            mode: "0600"
+          diff: false
+          no_log: true
+
+    - name: Download and verify the Pi-hole installer
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/pi-hole/pi-hole/11fb9aa0f542236c739c65800454bed770bcdd0e/automated%20install/basic-install.sh
+        checksum: sha256:4627fc5209064039a3b2ee615119db93b2c9ca8f9d69dea7967b7fdf67df71c8
+        dest: /var/cache/pihole-basic-install.sh
+        owner: root
+        group: root
+        mode: "0700"
+      when: needs_install
+
+    - name: Run the verified Pi-hole installer unattended
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/bash
+          - /var/cache/pihole-basic-install.sh
+          - --unattended
       register: install
       changed_when: install.rc == 0 and needs_install
       when: needs_install
@@ -232,49 +272,62 @@
         or unbound_tc_probe.stdout is not search('ANSWER: [1-9]')
       when: unbound_enabled | default(false) | bool
 
-    # FTL rewrites comments and formatting when it saves pihole.toml. Compare
-    # parsed values so those cosmetic differences do not restart both DNS nodes.
-    - name: Render desired Pi-hole configuration for semantic comparison
-      ansible.builtin.template:
-        src: pihole.toml.j2
-        dest: /tmp/ansible-pihole.toml
-        owner: root
-        group: root
-        mode: "0600"
-      check_mode: false
-      diff: false
-      tags: pihole-config
-
+    # FTL rewrites formatting and can reorder CNAMEs when it saves its config.
+    # Keep the order significant when more than one record can match an alias.
     - name: Compare desired and live Pi-hole settings
       ansible.builtin.command:
         argv:
           - /usr/bin/python3
           - -c
-          - >-
-            import sys, tomllib;
-            a, b = sys.argv[1:];
-            desired = tomllib.load(open(a, 'rb'));
-            live = tomllib.load(open(b, 'rb'));
+          - |-
+            import re
+            import sys
+            import tomllib
+
+            def normalize_cnames(settings):
+                dns = settings.get('dns')
+                if not isinstance(dns, dict):
+                    return settings
+                records = dns.get('cnameRecords')
+                if not isinstance(records, list):
+                    return settings
+                aliases = set()
+                for record in records:
+                    if not isinstance(record, str):
+                        return settings
+                    alias, separator, target = record.partition(',')
+                    alias = alias.strip().rstrip('.').casefold()
+                    if not (separator and target.strip() and re.fullmatch(r'[a-z0-9_.-]+', alias)) or alias in aliases:
+                        return settings
+                    aliases.add(alias)
+                dns['cnameRecords'] = sorted(records)
+                return settings
+
+            desired = normalize_cnames(tomllib.loads(sys.stdin.read()))
+            with open(sys.argv[1], 'rb') as config:
+                live = normalize_cnames(tomllib.load(config))
             print('same' if desired == live else 'changed')
-          - /tmp/ansible-pihole.toml
           - /etc/pihole/pihole.toml
+        stdin: "{{ lookup('ansible.builtin.template', 'pihole.toml.j2') }}"
+        stdin_add_newline: false
       register: pihole_toml_comparison
       check_mode: false
       changed_when: false
+      no_log: true
       tags: pihole-config
 
     - name: Install /etc/pihole/pihole.toml when settings differ
-      ansible.builtin.copy:
-        src: /tmp/ansible-pihole.toml
+      ansible.builtin.template:
+        src: pihole.toml.j2
         dest: /etc/pihole/pihole.toml
-        remote_src: true
         owner: pihole
-        group: root
-        mode: "0644"
+        group: pihole
+        mode: "0640"
         backup: true
       when: pihole_toml_comparison.stdout == 'changed'
       register: pihole_toml
       diff: false
+      no_log: true
       tags: pihole-config
 
     - name: Restart pihole-FTL
@@ -413,70 +466,23 @@
         marker: "{mark} s3_api_host"
         block: "{{ s3_api_host_entries.stdout }}"
 
-    - name: Copy teleporter backup to remote
+    - name: Copy the Pi-hole Teleporter ZIP to the peer
       amazon.aws.s3_object:
         aws_access_key: "{{ lookup('env', 'AWS_ACCESS_KEY_ID') }}"
         aws_secret_key: "{{ lookup('env', 'AWS_SECRET_ACCESS_KEY') }}"
         endpoint_url: "{{ s3_api_endpoint_url }}"
         bucket: "{{ s3_teleporter_bucket_name }}"
         object: "{{ s3_teleporter_object_name }}"
-        dest: /root/pi-hole-pihole-teleporter.tar.gz
+        dest: /root/pi-hole-pihole-teleporter.zip
         mode: get
-      register: teleporter_backup
 
-    - name: Download pihole_restore
-      ansible.builtin.get_url:
-        url: >-
-          https://github.com/chamilad/pihole-restore/releases/download/{{
-          pihole_restore_version }}/pihole_restore-{{ pihole_restore_version }}-linux-x86_64
-        dest: /root/pihole_restore
-        mode: "0755"
-
-    # - name: Restore pihole
-    #   command: >-
-    #     /root/pihole_restore -f /root/pi-hole-pihole-teleporter.tar.gz
-    #     --filters blacklist,blacklistregex,whitelist,whitelistregex,adlist,auditlog,client,staticdhcp,localdns,localcname -c
-    #   register: restore
-    #   when: teleporter_backup.changed
-    # - debug: var=restore.stdout_lines
-    # - debug: var=restore.stderr_lines
-
-    # - name: Install /etc/dnsmasq.d/05-pihole-custom-cname.conf
-    #   template:
-    #     src: pihole_custom_cname_conf.j2
-    #     dest: "/etc/dnsmasq.d/05-pihole-custom-cname.conf"
-    #     owner: root
-    #     group: root
-    #     mode: '0644'
-
-    # - name: Pause?
-    #   pause:
-    #     seconds: 5
-
-    # - name: Restart pihole-FTL
-    #   service:
-    #     name: pihole-FTL
-    #     state: restarted
-    #   when: restore.changed
-
-    # - name: Run unattended `pihole -r`
-    #   command: /etc/.pihole/automated\ install/basic-install.sh --reconfigure --unattended
-    #   register: reconfigure
-    #   tags:
-    #     - maintenance
-    # - debug: var=reconfigure.stdout_lines
-    #   tags:
-    #     - maintenance
-    # - debug: var=reconfigure.stderr_lines
-    #   tags:
-    #     - maintenance
-
-    # - name: Ensure pihole-FTL is started
-    #   service:
-    #     name: pihole-FTL
-    #     state: started
-    #   tags:
-    #     - maintenance
+    - name: Protect the Teleporter backup
+      ansible.builtin.file:
+        path: /root/pi-hole-pihole-teleporter.zip
+        owner: root
+        group: root
+        mode: "0600"
+      when: not ansible_check_mode
 
     - name: Make sure destination dir exists
       ansible.builtin.file:
@@ -517,16 +523,38 @@
         group: root
         mode: "0755"
 
+    - name: Install the Pi-hole backup notification configuration
+      ansible.builtin.copy:
+        dest: "{{ pihole_backup_notification_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          url = "https://api.pushover.net/1/messages.json"
+          form-string = {{ ('token=' ~ pushover_token) | to_json }}
+          form-string = {{ ('user=' ~ pushover_user_id) | to_json }}
+          form-string = "title=pihole-backup-job-failed"
+          form-string = "message=pihole backup job failed"
+      when: install_backup_crontab | bool
+      no_log: true
+      diff: false
+
     - name: Install backup crontab
       ansible.builtin.cron:
         name: "Backup pihole configuration"
         minute: "*/15"
         job: >-
           /root/backup.sh >/tmp/backup.log 2>&1 ||
-          curl -s -F "token={{ pushover_token }}" -F "user={{ pushover_user_id }}"
-          -F "title=pihole-backup-job-failed" -F "message=pihole backup job failed"
-          https://api.pushover.net/1/messages.json
-        state: "{{ 'present' if install_backup_crontab else 'absent' }}"
+          curl -s --config {{ pihole_backup_notification_path | quote }}
+        state: "{{ 'present' if (install_backup_crontab | bool) else 'absent' }}"
+
+    - name: Remove the Pi-hole backup notification configuration on peers without the job
+      ansible.builtin.file:
+        path: "{{ pihole_backup_notification_path }}"
+        state: absent
+      when: not (install_backup_crontab | bool)
+      no_log: true
+      diff: false
 
   handlers:
     - name: Extract awscli

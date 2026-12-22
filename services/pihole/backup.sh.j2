@@ -1,6 +1,7 @@
 #!/bin/bash
 
 set -e
+umask 077
 
 compare_file_list() {
   local current=$1; shift
@@ -106,22 +107,79 @@ compare_ftl_db_config() {
   echo "$files_changed_count"
 }
 
+dump_gravity_policy() {
+  local database=$1
+  local integrity
+  integrity=$(/usr/bin/pihole-FTL sqlite3 -batch -bail -readonly "$database" "
+    PRAGMA quick_check;
+    PRAGMA foreign_key_check;
+    SELECT COUNT(*) FROM sqlite_schema
+      WHERE type = 'table' AND name IN ('group', 'adlist', 'adlist_by_group',
+        'domainlist', 'domainlist_by_group', 'client', 'client_by_group');") || return 1
+  if [ "$integrity" != $'ok\n7' ]; then
+    echo "Teleporter gravity database failed integrity or schema validation" >&2
+    return 1
+  fi
+  /usr/bin/pihole-FTL sqlite3 -batch -bail -readonly "$database" \
+    ".dump --data-only group adlist adlist_by_group domainlist domainlist_by_group client client_by_group"
+}
+
+compare_gravity_policy() {
+  local current_db="$1/etc/pihole/gravity.db"
+  local new_db="$2/etc/pihole/gravity.db"
+  local current_dump new_dump
+  new_dump=$(dump_gravity_policy "$new_db") || return 1
+  if [ ! -f "$current_db" ]; then
+    echo 1
+    return
+  fi
+  current_dump=$(dump_gravity_policy "$current_db") || return 1
+  if [ "$current_dump" = "$new_dump" ]; then
+    echo 0
+  else
+    echo "Gravity policy changed" >&2
+    echo 1
+  fi
+}
+
 TMP_DIR=$(mktemp -d)
-# Runs every 15 minutes; without this each run leaked ~400 KB into /tmp and
-# filled pihole-blue's 8 GB root disk within three months.
-trap 'rm -rf "$TMP_DIR"' EXIT
+local_archive_tmp=
+cleanup() {
+  rm -rf -- "$TMP_DIR"
+  if [[ -n "$local_archive_tmp" ]]; then
+    rm -f -- "$local_archive_tmp"
+  fi
+}
+trap cleanup EXIT
 cd "$TMP_DIR"
-# shellcheck disable=SC2154
-# aws s3 cp with path style bucket reference
-aws s3 cp "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}" ./pi-hole-pihole-teleporter.zip
 
-mkdir -p current && cd current
-unzip ../pi-hole-pihole-teleporter.zip && rm -f  ../pi-hole-pihole-teleporter.zip && cd ..
-
-# generate new teleporter backup
 /usr/bin/pihole-FTL --teleporter
-mkdir -p new && cd new
-unzip ../pi-hole*zip && cd ..
+shopt -s nullglob
+archives=(pi-hole*.zip)
+# Raw block: Jinja would read the array-length expansion as a comment opener.
+if [[ {% raw %}${#archives[@]}{% endraw %} -ne 1 || ! -f ${archives[0]} ]]; then
+  echo "Expected exactly one local Teleporter ZIP" >&2
+  exit 1
+fi
+archive=${archives[0]}
+mkdir new
+unzip -q "$archive" -d new
+dump_gravity_policy new/etc/pihole/gravity.db >/dev/null
+
+local_backup_dir=/var/backups/pihole
+if [[ -L "$local_backup_dir" ]]; then
+  echo "Refusing a symlink for the Pi-hole backup directory" >&2
+  exit 1
+fi
+install -d -o root -g root -m 0700 -- "$local_backup_dir"
+local_archive_tmp=$(mktemp "$local_backup_dir/.teleporter.XXXXXXXX")
+install -m 0600 -- "$archive" "$local_archive_tmp"
+mv -fT -- "$local_archive_tmp" "$local_backup_dir/teleporter-latest.zip"
+local_archive_tmp=
+
+aws s3 cp "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}" ./current-teleporter.zip
+mkdir current
+unzip -q ./current-teleporter.zip -d current
 
 changes=0
 rv=$(compare_file_list current new)
@@ -132,8 +190,10 @@ rv=$(count_conf_files_changed current new)
 changes=$((changes+rv))
 rv=$(compare_ftl_db_config current new)
 changes=$((changes+rv))
+rv=$(compare_gravity_policy current new)
+changes=$((changes+rv))
 if [ $changes -gt 0 ]
 then 
   echo "Found changes: $changes, upload new backup..."
-  aws s3 cp pi-hole*.zip "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}"
+  aws s3 cp "$archive" "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}"
 fi

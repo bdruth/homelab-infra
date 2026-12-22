@@ -9,6 +9,10 @@
     custom_lua_path: /etc/dnsdist
     dnsdist_console_key: "{{ lookup('env', 'DNSDIST_CONSOLE_KEY') }}"
     dnsdist_repo_suite: "{{ ansible_facts.distribution_release }}-dnsdist-{{ dnsdist_repo_version }}"
+    dnsdist_ipv4_answer_pattern: '^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$'
+    dnsdist_probe_transports:
+      - +notcp
+      - +tcp
 
   tasks:
     - name: Reconfigure Timezone Data
@@ -109,46 +113,81 @@
       check_mode: true
       register: dnsdist_conf_preview
 
-    - name: Determine whether this node currently holds the VIP
-      ansible.builtin.command: ip -4 addr show dev {{ vrrp_interface | default('eth0') }}
+    - name: Inspect addresses on the VRRP interface
+      ansible.builtin.command: ip -j addr show dev {{ vrrp_interface | default('eth0') }}
       register: vip_addr_check
       changed_when: false
       when: keepalived_enabled | default(false) | bool
 
     - name: Set rolling-restart facts
+      vars:
+        local_addresses: >-
+          {{ vip_addr_check.stdout | default('[]', true) | from_json
+             | map(attribute='addr_info') | flatten | map(attribute='local') | list }}
       ansible.builtin.set_fact:
         dnsdist_needs_restart: >-
           {{ dnsdist_pkg_preview.changed or dnsdist_conf_preview.changed }}
         holds_vip: >-
           {{ (keepalived_enabled | default(false) | bool)
-             and (vrrp_vip | default('') in (vip_addr_check.stdout | default(''))) }}
+             and vrrp_vip | default('') in local_addresses }}
+        holds_vip6: "{{ vrrp_vip6 | default('') in local_addresses }}"
+
+    - name: Require both address families to agree on VIP ownership
+      ansible.builtin.assert:
+        that: (holds_vip | bool) == (holds_vip6 | bool)
+        fail_msg: "The IPv4 and IPv6 VIPs have different ownership on this node. Check both addresses before retrying."
+      when:
+        - not ansible_check_mode
+        - keepalived_enabled | default(false) | bool
+        - vrrp_vip6 | default('') | length > 0
+        - dnsdist_needs_restart | bool
 
     ## Refuse to drain into a void. If the peer cannot resolve, moving the VIP
     ## there would convert a brief restart into a real outage -- better to fail
     ## the deploy loudly and leave the working resolver alone.
     - name: Verify the peer is serving before draining the VIP to it
       ansible.builtin.command: >-
-        dig +short +time=2 +tries=2 @{{ vrrp_unicast_peer }} {{ keepalived_check_domain | default('github.com') }} A
+        dig +short +time=2 +tries=2 +ignore {{ item }}
+        @{{ vrrp_unicast_peer }} {{ keepalived_check_domain | default('github.com') }} A
+      loop: "{{ dnsdist_probe_transports }}"
       register: peer_health
       changed_when: false
-      failed_when: peer_health.stdout is not search('\d+\.\d+\.\d+\.\d+')
-      when: holds_vip | bool and dnsdist_needs_restart | bool
+      failed_when: >-
+        peer_health.rc != 0 or
+        (peer_health.stdout_lines | select('match', dnsdist_ipv4_answer_pattern) | list | length == 0)
+      when: not ansible_check_mode and holds_vip | bool and dnsdist_needs_restart | bool
 
-    - name: Drain the VIP to the peer before disrupting dnsdist
-      ansible.builtin.service:
-        name: keepalived
-        state: stopped
-      when: holds_vip | bool and dnsdist_needs_restart | bool
+    - name: Hand off the VIP before disrupting dnsdist
+      when: not ansible_check_mode and holds_vip | bool and dnsdist_needs_restart | bool
+      block:
+        - name: Drain the VIP to the peer
+          ansible.builtin.service:
+            name: keepalived
+            state: stopped
 
-    - name: Wait for the peer to answer on the VIP
-      ansible.builtin.command: >-
-        dig +short +time=2 +tries=2 @{{ vrrp_vip }} {{ keepalived_check_domain | default('github.com') }} A
-      register: vip_drained
-      changed_when: false
-      retries: 10
-      delay: 2
-      until: vip_drained.stdout is search('\d+\.\d+\.\d+\.\d+')
-      when: holds_vip | bool and dnsdist_needs_restart | bool
+        - name: Wait for the peer to answer on the shared addresses
+          ansible.builtin.command: >-
+            dig +short +time=2 +tries=2 +ignore {{ item.1 }}
+            @{{ item.0 }} {{ keepalived_check_domain | default('github.com') }} A
+          loop: >-
+            {{ ([vrrp_vip] + ([vrrp_vip6] if vrrp_vip6 | default('') else []))
+               | product(dnsdist_probe_transports) | list }}
+          register: vip_drained
+          changed_when: false
+          retries: 10
+          delay: 2
+          until: >-
+            vip_drained.rc == 0 and
+            (vip_drained.stdout_lines | select('match', dnsdist_ipv4_answer_pattern) | list | length > 0)
+      rescue:
+        - name: Rejoin the VIP group with the untouched resolver
+          ansible.builtin.service:
+            name: keepalived
+            state: started
+
+        - name: Abort the dnsdist change after a failed VIP handoff
+          ansible.builtin.fail:
+            msg: "The peer did not answer reliably on the VIP. Keepalived was restarted before any dnsdist package or config change."
 
     ## state=latest within the pinned major, so security patches land without
     ## needing a repo change. Moving major is a deliberate dnsdist_repo_version
@@ -195,13 +234,19 @@
 
     - name: Wait for dnsdist to resolve again before taking the VIP back
       ansible.builtin.command: >-
-        dig +short +time=2 +tries=2 @127.0.0.1 {{ keepalived_check_domain | default('github.com') }} A
+        dig +short +time=2 +tries=2 +ignore {{ item.1 }}
+        @{{ item.0 }} {{ keepalived_check_domain | default('github.com') }} A
+      loop: >-
+        {{ (['127.0.0.1'] + (['::1'] if vrrp_vip6 | default('') else []))
+           | product(dnsdist_probe_transports) | list }}
       register: local_dnsdist
       changed_when: false
       retries: 10
       delay: 2
-      until: local_dnsdist.stdout is search('\d+\.\d+\.\d+\.\d+')
-      when: dnsdist_needs_restart | bool
+      until: >-
+        local_dnsdist.rc == 0 and
+        (local_dnsdist.stdout_lines | select('match', dnsdist_ipv4_answer_pattern) | list | length > 0)
+      when: not ansible_check_mode and dnsdist_needs_restart | bool
 
     ## keepalived carries nopreempt, so restarting it here does not snatch the
     ## VIP back from the peer -- this node rejoins as backup and the VIP stays
@@ -227,14 +272,36 @@
     #     var: ansible_facts
 
     - name: Create rsyslog configuration file for dnsdist
-      ansible.builtin.copy:
+      ansible.builtin.template:
+        src: rsyslog-dnsdist.conf.j2
         dest: /etc/rsyslog.d/dnsdist.conf
-        content: |
-          :syslogtag, startswith, "dnsdist" action(type="omfwd" target="{{ remote_syslog_server }}" port="{{ remote_syslog_server_port }}" protocol="udp")
         owner: root
         group: root
         mode: "0644"
       notify: Restart rsyslog
+
+    - name: Configure the Graylog heartbeat for DNS HA peers
+      when: keepalived_enabled | default(false) | bool
+      block:
+        - name: Install DNS heartbeat units
+          ansible.builtin.copy:
+            src: "{{ item }}"
+            dest: "/etc/systemd/system/{{ item }}"
+            owner: root
+            group: root
+            mode: "0644"
+          loop:
+            - homelab-dnsdist-graylog-heartbeat.service
+            - homelab-dnsdist-graylog-heartbeat.timer
+          register: dnsdist_heartbeat_units
+
+        - name: Enable the DNS heartbeat timer
+          ansible.builtin.systemd_service:
+            name: homelab-dnsdist-graylog-heartbeat.timer
+            daemon_reload: "{{ dnsdist_heartbeat_units.changed }}"
+            state: "{{ dnsdist_heartbeat_units.changed | ternary('restarted', 'started') }}"
+            enabled: true
+          when: not (ansible_check_mode and dnsdist_heartbeat_units.changed)
 
     ## keepalived is gated so the same playbook can run unchanged against the
     ## original single node, which must not claim a VIP. Only the HA pair sets
