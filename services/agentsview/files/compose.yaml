@@ -5,7 +5,17 @@ services:
     # test with: docker run --rm --entrypoint agentsview <image> --version
     image: ghcr.io/kenn-io/agentsview:0.46.1
     user: "1026:100"
+    entrypoint: ["/bin/sh", "/usr/local/bin/agentsview-entrypoint.sh"]
     restart: unless-stopped
+    healthcheck:
+      # daemon status exits 0 even when unreachable; check its healthy output.
+      test:
+        - CMD-SHELL
+        - 'status=$$(agentsview daemon status 2>&1) && case "$$status" in "agentsview running at "*) exit 0 ;; *) exit 1 ;; esac'
+      interval: 30s
+      timeout: 10s
+      start_period: 15m
+      retries: 3
     ports:
       # NAS management interface; INPUT and DOCKER-USER admit only beelink.
       - "192.168.7.211:18080:8080"
@@ -22,6 +32,7 @@ services:
       AGENTSVIEW_AUTH_TOKEN_FILE: /run/secrets/agentsview_token
       AGENTSVIEW_TELEMETRY_ENABLED: "0"
     volumes:
+      - ./bin/agentsview-entrypoint.sh:/usr/local/bin/agentsview-entrypoint.sh:ro
       - ./data:/data
       - ./sources:/sources:ro
       - ./secrets/token:/run/secrets/agentsview_token:ro
