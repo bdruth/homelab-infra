@@ -3,7 +3,7 @@
 
 # Container and image configuration
 gitea_repo: "gitea"
-gitea_version: "latest"
+gitea_version: "28.4.0"
 gitea_container_name: "gitea"
 
 # User configuration
@@ -25,7 +25,7 @@ gitea_root_url: "https://gitea.example.com"
 gitea_actions_enabled: "true"
 
 # PostgreSQL configuration
-postgres_image: "postgres:alpine"
+postgres_image: "postgres:18-alpine"
 postgres_user: "gitea"
 postgres_password: "gitea"
 postgres_db: "gitea"

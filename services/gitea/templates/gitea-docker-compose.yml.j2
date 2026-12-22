@@ -7,7 +7,7 @@ networks:
 
 services:
   server:
-    image: {{ gitea_repo | default('gitea') }}/gitea:{{ gitea_version | default('latest') }}
+    image: {{ gitea_repo | default('gitea') }}/gitea:{{ gitea_version | default('28.4.0') }}
     container_name: {{ gitea_container_name | default('gitea') }}
     environment:
       - USER_UID={{ gitea_user_uid | default('1026') }}
@@ -46,13 +46,15 @@ services:
 {% endif %}
 
   postgres:
-    image: {{ postgres_image | default('postgres:alpine') }}
+    image: {{ postgres_image | default('postgres:18-alpine') }}
     environment:
       - POSTGRES_USER={{ postgres_user | default('gitea') }}
       - POSTGRES_PASSWORD={{ postgres_password | default('gitea') }}
       - POSTGRES_DB={{ postgres_db | default('gitea') }}
     restart: always
     volumes:
+      # PostgreSQL 18 stores its default PGDATA under the parent directory.
+      - {{ postgres_data_dir }}:/var/lib/postgresql
       - {{ postgres_data_dir }}:/var/lib/postgresql/data
     networks:
       - gitea

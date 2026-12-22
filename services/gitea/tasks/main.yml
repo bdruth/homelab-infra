@@ -14,12 +14,43 @@
   ansible.builtin.template:
     src: gitea-docker-compose.yml.j2
     dest: "{{ gitea_compose_dir }}/docker-compose.yml"
-    mode: "0644"
-  register: compose_template
+    mode: "0600"
+  diff: false
 
-- name: Start Gitea using docker compose
-  ansible.builtin.command: "{{ docker_cmd }} compose up -d --pull always"
-  args:
-    chdir: "{{ gitea_compose_dir }}"
-  register: result
-  changed_when: "'Creating' in result.stdout or 'Recreating' in result.stdout or 'Starting' in result.stdout"
+- name: Converge the rendered Gitea stack
+  when: not ansible_check_mode
+  block:
+    - name: Read desired Gitea and PostgreSQL configuration hashes
+      ansible.builtin.command: "{{ docker_cmd }} compose config --hash=server,postgres"
+      args:
+        chdir: "{{ gitea_compose_dir }}"
+      register: gitea_desired_hashes
+      changed_when: false
+
+    - name: Find running Gitea and PostgreSQL containers
+      ansible.builtin.command: "{{ docker_cmd }} compose ps --status running --quiet server postgres"
+      args:
+        chdir: "{{ gitea_compose_dir }}"
+      register: gitea_running_containers
+      changed_when: false
+
+    - name: Read configuration hashes from running containers
+      ansible.builtin.command:
+        argv: >-
+          {{ [docker_cmd, 'inspect', '--format', gitea_compose_label_format]
+             + gitea_running_containers.stdout_lines }}
+      vars:
+        gitea_compose_label_format: >-
+          {% raw %}{{ index .Config.Labels "com.docker.compose.service" }} {{ index .Config.Labels "com.docker.compose.config-hash" }}{% endraw %}
+      register: gitea_running_hashes
+      changed_when: false
+      when: gitea_running_containers.stdout_lines | length > 0
+
+    # Comparing the applied Compose config also picks up a failed prior deploy
+    # after its template has already been written.
+    - name: Apply Gitea configuration when the stack needs to converge
+      ansible.builtin.command: "{{ docker_cmd }} compose up -d --pull missing"
+      args:
+        chdir: "{{ gitea_compose_dir }}"
+      changed_when: true
+      when: gitea_desired_hashes.stdout_lines | difference(gitea_running_hashes.stdout_lines | default([])) | length > 0

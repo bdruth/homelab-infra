@@ -22,7 +22,7 @@ This role deploys and manages a Gitea instance using Docker on a Synology NAS ru
 | Variable                | Description                              | Default                     |
 | ----------------------- | ---------------------------------------- | --------------------------- |
 | `gitea_repo`            | Gitea Docker image repo (support custom) | `gitea`                     |
-| `gitea_version`         | Gitea Docker image version               | `latest`                    |
+| `gitea_version`         | Gitea Docker image version               | `28.4.0`                    |
 | `gitea_container_name`  | Docker container name                    | `gitea`                     |
 | `gitea_user_uid`        | UID for the Gitea user                   | `1026`                      |
 | `gitea_user_gid`        | GID for the Gitea user                   | `100`                       |
@@ -30,7 +30,7 @@ This role deploys and manages a Gitea instance using Docker on a Synology NAS ru
 | `gitea_http_port`       | HTTP port for Gitea                      | `3000`                      |
 | `gitea_ssh_port`        | SSH port for Gitea                       | `222`                       |
 | `gitea_actions_enabled` | Enable Gitea Actions                     | `true`                      |
-| `postgres_image`        | PostgreSQL Docker image version          | `postgres:alpine`           |
+| `postgres_image`        | PostgreSQL Docker image version          | `postgres:18-alpine`        |
 | `postgres_user`         | PostgreSQL database user                 | `gitea`                     |
 | `postgres_password`     | PostgreSQL database password             | `gitea`                     |
 | `postgres_db`           | PostgreSQL database name                 | `gitea`                     |
@@ -104,5 +104,6 @@ Note: This role only sets up the Gitea instance with Actions support. To set up 
 
 - This role is specifically designed to be compatible with Synology DSM
 - Docker auto-restart is handled by DSM, so no systemd service is needed
+- A role run converges the stack when either service is down or its applied Compose configuration differs. Docker pulls the configured images when they are missing locally.
 - On Synology NAS, the Docker command is expected to be at `/usr/local/bin/docker` (the role handles this automatically)
 - The role handles detection of Synology DSM and adjusts paths accordingly
