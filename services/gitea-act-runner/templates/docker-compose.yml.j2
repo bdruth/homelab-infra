@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   gitea-act-runner:
-    image: gitea/act_runner:{{ gitea_act_runner_version | default('latest') }}
+    image: gitea/act_runner:{{ gitea_act_runner_version }}
     container_name: gitea-act-runner
     restart: always
     environment:
