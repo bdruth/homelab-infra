@@ -11,11 +11,22 @@ DOMAIN = "cusack-ruth.name"
 ROUTE = "tailscale_dns_split_nameservers.homelab"
 
 
+def has_unknown_values(value):
+    if isinstance(value, dict):
+        return any(has_unknown_values(item) for item in value.values())
+    if isinstance(value, list):
+        return any(has_unknown_values(item) for item in value)
+    return value is True
+
+
 def planned_nameservers(plan):
     if plan.get("errored") or plan.get("complete") is False:
         raise ValueError("OpenTofu did not produce a complete plan")
     resources = plan["planned_values"]["root_module"]["resources"]
-    route, = (item for item in resources if item["address"] == ROUTE)
+    managed = [item for item in resources if item["mode"] == "managed"]
+    if [item["address"] for item in managed] != [ROUTE]:
+        raise ValueError("The plan must manage only the existing split-DNS route")
+    route = managed[0]
     if route["values"]["domain"] != DOMAIN:
         raise ValueError("The plan does not target the homelab split-DNS domain")
 
@@ -26,8 +37,20 @@ def planned_nameservers(plan):
     for item in plan.get("resource_changes", []):
         if item["mode"] != "managed" or item["change"]["actions"] == ["no-op"]:
             continue
-        if item["address"] != ROUTE or item["change"]["actions"] != ["update"]:
+        change = item["change"]
+        if item["address"] != ROUTE or change["actions"] != ["update"]:
             raise ValueError("The plan contains a change outside the existing split-DNS route")
+        before = change["before"]
+        after = change["after"]
+        if (
+            before.get("domain") != DOMAIN
+            or after.get("domain") != DOMAIN
+            or {key: value for key, value in before.items() if key != "nameservers"}
+            != {key: value for key, value in after.items() if key != "nameservers"}
+            or has_unknown_values(change.get("after_unknown", {}))
+            or set(after["nameservers"]) != {str(address) for address in addresses}
+        ):
+            raise ValueError("The in-place update must change only the known resolver addresses")
     return addresses
 
 

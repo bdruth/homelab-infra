@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.9.1, < 2.0.0"
+  required_version = ">= 1.10.0, < 2.0.0"
 
   required_providers {
     tailscale = {
@@ -15,6 +15,7 @@ terraform {
     skip_metadata_api_check     = true
     skip_region_validation      = true
     use_path_style              = true
+    use_lockfile                = true
   }
 }
 

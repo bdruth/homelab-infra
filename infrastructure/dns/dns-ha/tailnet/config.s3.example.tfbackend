@@ -1,5 +1,5 @@
 bucket = "<your-bucket-name>"
-key    = "tailscale-split-dns.tfstate"
+key    = "homelab-infra/dns/tailscale-split-dns.tfstate"
 
 endpoints = {
   s3 = "https://<your-s3-api-endpoint>"

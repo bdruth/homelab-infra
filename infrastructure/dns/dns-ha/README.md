@@ -24,8 +24,9 @@ inventory and permission to manage DNS. Supply it through the provider's
 `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` environment
 variables. The node enrollment key is separate.
 
-Configure `tailnet/config.s3.tfbackend` from its example with a dedicated
-state key. From the `tailnet/` directory, initialize and adopt the route once.
+Configure `tailnet/config.s3.tfbackend` from its example. The homelab route
+is already imported. For a new state backend, run the one-time import from
+the `tailnet/` directory.
 
 ```sh
 tofu init -backend-config=config.s3.tfbackend -lockfile=readonly
@@ -33,21 +34,24 @@ tofu import tailscale_dns_split_nameservers.homelab cusack-ruth.name
 tofu plan
 ```
 
-The initial plan should show no route changes. After a DNS guest rebuild,
-verify the replacement has joined the tailnet under its original MagicDNS name
-and responds over TCP and UDP on port 53. From a connected tailnet client,
-save the plan and compare its nameservers with the two online peers. The
-checker also verifies the expected private record and a public lookup on
-each planned nameserver.
+The initial plan should show no route changes. OpenTofu 1.10 or later is
+required for the S3 state lock.
+
+The [Proxmox reconciler](../../proxmox-hosts/proxmox-main/tailnet-dns.md)
+checks for resolver changes every five minutes, including after a rebuild
+performed outside CI. It waits for both original MagicDNS names to be online
+and verifies private and public lookups over TCP and UDP before applying an
+in-place resolver address change. On `proxmox-main`, an operator can also
+trigger a check and inspect the result directly.
 
 ```sh
-set -o pipefail
-work=$(mktemp -d)
-tofu plan -out="$work/tailnet.plan"
-tofu show -json "$work/tailnet.plan" | \
-    python3 check-route.py grafana.cusack-ruth.name 192.168.7.198
+sudo systemctl start homelab-tailnet-dns.service
+sudo journalctl -u homelab-tailnet-dns.service -n 30 --no-pager
 ```
 
-Review and apply that saved plan if the route needs to change, then verify a
-zone lookup through the client resolver. Keep the saved plan private and
-remove the temporary directory after the window.
+For read-only troubleshooting from another connected tailnet client, use the
+same backend configuration and run the reconciler in plan-only mode.
+
+```sh
+bash reconcile.sh --plan-only
+```

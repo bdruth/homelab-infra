@@ -1,0 +1,21 @@
+[Unit]
+Description=Reconcile Tailnet DNS after a DNS guest address changes
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=homelab-tailnet-dns
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/homelab-tailnet-dns
+Environment=TF_DATA_DIR=/var/lib/homelab-tailnet-dns/tofu
+Environment=TOFU_BIN=/usr/local/bin/tofu
+Environment=TAILNET_DNS_BACKEND_CONFIG=/etc/homelab-tailnet-dns/backend.tfbackend
+EnvironmentFile=/etc/homelab-tailnet-dns/credentials
+ExecStart=/bin/bash /usr/local/libexec/homelab-tailnet-dns/reconcile.sh --apply
+TimeoutStartSec=180
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
