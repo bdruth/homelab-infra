@@ -3,6 +3,36 @@
   hosts: all
   become: true
 
+  pre_tasks:
+    - name: Read the existing Matterbridge service command
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - show
+          - --property=LoadState
+          - --property=ExecStart
+          - matterbridge.service
+      register: matterbridge_service_command
+      changed_when: false
+      failed_when: >-
+        matterbridge_service_command.rc != 0 and
+        'LoadState=not-found' not in matterbridge_service_command.stdout_lines
+      check_mode: false
+      no_log: true
+
+    - name: Preserve installations using the existing Matterbridge home layout
+      when: "'--homedir' in matterbridge_service_command.stdout"
+      block:
+        - name: Report the Matterbridge profile mismatch
+          ansible.builtin.debug:
+            msg: >-
+              The existing service uses --homedir. Skipping this host because the
+              repository unit selects a different profile. Reconcile its profile
+              and verify Matter pairing before applying this playbook.
+
+        - name: End the Matterbridge play for this host
+          ansible.builtin.meta: end_host
+
   tasks:
     - name: Update apt cache
       ansible.builtin.apt:
@@ -14,17 +44,32 @@
           - curl
         state: present
 
-    - name: Check if NodeSource is configured
+    - name: Check for an existing NodeSource APT source
       ansible.builtin.stat:
-        path: /etc/apt/sources.list.d/nodesource.list
-      register: nodesource_list
+        path: "{{ item }}"
+      loop:
+        - /etc/apt/sources.list.d/nodesource.list
+        - /etc/apt/sources.list.d/nodesource.sources
+      register: nodesource_sources
 
-    - name: Install Node.js 24 LTS via NodeSource
-      ansible.builtin.shell: set -o pipefail && curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
-      args:
-        executable: /usr/bin/bash
-      when: not nodesource_list.stat.exists
-      changed_when: true
+    - name: Configure the NodeSource repository for Node.js 24 LTS
+      when: nodesource_sources.results | selectattr('stat.exists') | list | length == 0
+      block:
+        - name: Download and verify the NodeSource setup script
+          ansible.builtin.get_url:
+            url: https://raw.githubusercontent.com/nodesource/distributions/c6e581b0d24e5d043476ddb947d70e6fe10e83c9/scripts/deb/setup_24.x
+            checksum: sha256:6e3d580f5bd7ccf2aa1e8df8d35c60d78e873c3ff8beb282c9bebd914904ad72
+            dest: /var/cache/nodesource-setup-24.x.sh
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Run the verified NodeSource setup script
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/bash
+              - /var/cache/nodesource-setup-24.x.sh
+          changed_when: true
 
     - name: Install nodejs
       ansible.builtin.apt:
