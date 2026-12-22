@@ -1,0 +1,49 @@
+#!/bin/sh
+# Start the known monitoring containers without reconciling or recreating them.
+set -eu
+
+if systemctl is-active --quiet influxdb.service; then
+    printf 'Native InfluxDB already owns the database service\n' >&2
+    exit 1
+fi
+
+for service in influxdb grafana12 telegraf renderer collectd; do
+    ids=$(/usr/bin/docker compose ps --all --quiet "$service")
+    # Split on purpose to count container IDs.
+    # shellcheck disable=SC2086
+    set -- $ids
+    if [ "$#" -ne 1 ]; then
+        printf 'Expected one existing monitoring container for %s, found %s\n' "$service" "$#" >&2
+        exit 1
+    fi
+done
+
+wait_http() {
+    url=$1 expected=$2 service=$3
+    for _ in $(seq 1 25); do
+        status=$(curl --noproxy '*' --silent --output /dev/null --max-time 2 \
+            --write-out '%{http_code}' "$url") || status=000
+        if [ "$status" = "$expected" ]; then
+            return 0
+        fi
+        sleep 1
+    done
+    printf 'Timed out waiting for %s at %s\n' "$service" "$url" >&2
+    return 1
+}
+
+/usr/bin/docker compose start influxdb
+wait_http http://127.0.0.1:8086/ping 204 InfluxDB
+/usr/bin/docker compose start renderer collectd grafana12 telegraf
+wait_http http://127.0.0.1:3012/api/health 200 Grafana
+
+for service in influxdb grafana12 telegraf renderer collectd; do
+    ids=$(/usr/bin/docker compose ps --status running --quiet "$service")
+    # Split on purpose to count container IDs.
+    # shellcheck disable=SC2086
+    set -- $ids
+    if [ "$#" -ne 1 ]; then
+        printf 'Monitoring container %s did not stay running\n' "$service" >&2
+        exit 1
+    fi
+done

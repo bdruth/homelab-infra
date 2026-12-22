@@ -1,0 +1,9 @@
+---
+- name: Reload Beelink monitoring systemd configuration
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart Beelink rsyslog
+  ansible.builtin.systemd_service:
+    name: rsyslog.service
+    state: restarted

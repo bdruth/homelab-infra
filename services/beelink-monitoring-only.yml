@@ -1,0 +1,6 @@
+---
+- name: Manage configuration and startup of the existing Beelink monitoring stack
+  hosts: beelink
+  become: true
+  roles:
+    - beelink-monitoring

@@ -8,4 +8,5 @@ ENABLE_LINTERS:
   - ANSIBLE_ANSIBLE_LINT
 
 # Skip tool-managed files we don't author
-FILTER_REGEX_EXCLUDE: '(\.serena/)'
+# files/protected holds encrypted byte copies of live host files; lint the source, not the snapshot
+FILTER_REGEX_EXCLUDE: '(\.serena/|/files/protected/)'

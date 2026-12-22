@@ -1,0 +1,291 @@
+---
+- name: Check the existing monitoring Compose file
+  ansible.builtin.stat:
+    path: /etc/docker/compose/influxdb-grafana/docker-compose.yaml
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: beelink_monitoring_compose
+
+- name: Read the monitoring unit working directory # noqa: command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=WorkingDirectory
+      - --value
+      - docker-compose@influxdb-grafana.service
+  register: beelink_monitoring_working_directory
+  changed_when: false
+  check_mode: false
+
+- name: Require the existing Compose project and service
+  ansible.builtin.assert:
+    that:
+      - beelink_monitoring_compose.stat.isreg | default(false)
+      - beelink_monitoring_working_directory.stdout == '/etc/docker/compose/influxdb-grafana'
+    fail_msg: Expected the existing Beelink monitoring Compose project and instance unit.
+
+- name: Check the existing private Grafana renderer credentials
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  loop:
+    - /etc/docker/compose/influxdb-grafana/renderer-auth/grafana.env
+    - /etc/docker/compose/influxdb-grafana/renderer-auth/renderer.env
+  register: beelink_monitoring_renderer_credentials
+
+- name: Require root-only Grafana renderer credential files before managing Compose
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - item.stat.uid | default(-1) == 0
+      - item.stat.gid | default(-1) == 0
+      - item.stat.mode | default('') == '0600'
+    fail_msg: "Expected the existing root-only renderer credential at {{ item.item }}."
+    quiet: true
+  loop: "{{ beelink_monitoring_renderer_credentials.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Manage the protected monitoring configuration and environment files
+  ansible.builtin.copy:
+    src: "protected/config{{ item.path }}"
+    dest: "{{ item.path }}"
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode }}"
+    follow: false
+    backup: true
+    validate: "{{ item.validate | default(omit) }}"
+  no_log: true
+  diff: false
+  loop:
+    - path: /etc/grafana-provisioning/config.monitoring
+      mode: "0600"
+    - path: /etc/grafana-provisioning/influxdb.conf
+      mode: "0644"
+    - path: /etc/grafana-provisioning/influx_init.iql
+      mode: "0644"
+    - path: /etc/grafana-provisioning12/config.monitoring
+      mode: "0600"
+    - path: /etc/grafana-provisioning12/grafana.ini
+      mode: "0644"
+    - path: /opt/telegraf/influx.env
+      mode: "0600"
+    - path: /opt/telegraf/telegraf.conf
+      owner: bruth
+      group: bruth
+      mode: "0644"
+      validate: >-
+        /usr/bin/python3 -c
+        'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' %s
+
+- name: Manage the Telegraf image build recipe
+  ansible.builtin.copy:
+    src: Dockerfile.telegraf
+    dest: /etc/docker/compose/influxdb-grafana/Dockerfile.telegraf
+    owner: bruth
+    group: bruth
+    mode: "0644"
+    backup: true
+
+- name: Manage the monitoring Compose definition
+  ansible.builtin.copy:
+    src: protected/docker-compose.yaml
+    dest: /etc/docker/compose/influxdb-grafana/docker-compose.yaml
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    validate: >-
+      /usr/local/bin/docker-compose --project-directory /etc/docker/compose/influxdb-grafana -f %s config --quiet
+  diff: false
+  no_log: true
+
+- name: Manage the Collectd schema mounted by InfluxDB
+  ansible.builtin.copy:
+    src: types.db
+    dest: /etc/grafana-provisioning/types.db
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+
+- name: Create the Collectd configuration directory
+  ansible.builtin.file:
+    path: /opt/collectd
+    state: directory
+    owner: bruth
+    group: bruth
+    mode: "0755"
+
+- name: Manage the Collectd configuration
+  ansible.builtin.copy:
+    src: collectd.conf
+    dest: /opt/collectd/collectd.conf
+    owner: bruth
+    group: bruth
+    mode: "0664"
+    backup: true
+
+- name: Create the Telegraf Generac collector mount directory
+  ansible.builtin.file:
+    path: /opt/telegraf/generac
+    state: directory
+    owner: bruth
+    group: bruth
+    mode: "0775"
+
+- name: Manage the protected Generac collector credentials
+  ansible.builtin.copy:
+    src: protected/config/opt/telegraf/generac/creds.sh
+    dest: /opt/telegraf/generac/creds.sh
+    owner: bruth
+    # The container's Telegraf process and its collector scripts run as GID 999.
+    group: "999"
+    mode: "0640"
+    follow: false
+    backup: true
+    validate: /bin/bash -n %s
+  no_log: true
+  diff: false
+
+- name: Manage the Telegraf Generac data filters
+  ansible.builtin.copy:
+    src: "generac/{{ item.name }}"
+    dest: "/opt/telegraf/generac/{{ item.name }}"
+    owner: bruth
+    group: bruth
+    mode: "{{ item.mode }}"
+    backup: true
+  loop:
+    - name: extract-devices.jq
+      mode: "0644"
+    - name: extract-energy.jq
+      mode: "0664"
+    - name: fromdateiso8601offset.jq
+      mode: "0644"
+
+- name: Manage the Telegraf Generac collection scripts
+  ansible.builtin.copy:
+    src: "protected/generac/{{ item.name }}"
+    dest: "/opt/telegraf/generac/{{ item.name }}"
+    owner: bruth
+    group: bruth
+    mode: "{{ item.mode }}"
+    backup: true
+    validate: /bin/bash -n %s
+  diff: false
+  no_log: true
+  loop:
+    - name: collect.sh
+      mode: "0755"
+    - name: collect-devices.sh
+      mode: "0755"
+    - name: common.sh
+      mode: "0644"
+
+- name: Create the Telegraf NUT collector mount directory
+  ansible.builtin.file:
+    path: /opt/telegraf/telegraf-nut-input
+    state: directory
+    owner: bruth
+    group: bruth
+    mode: "0775"
+
+- name: Install the Telegraf NUT collector license
+  ansible.builtin.copy:
+    src: telegraf-nut-input/LICENSE
+    dest: /opt/telegraf/telegraf-nut-input/LICENSE
+    owner: bruth
+    group: bruth
+    mode: "0664"
+    backup: true
+
+- name: Manage the Telegraf NUT collector
+  ansible.builtin.copy:
+    # loganmarchione/telegraf-nut-input at 3d2e339, with Beelink's upsc timeout.
+    src: telegraf-nut-input/input.py
+    dest: /opt/telegraf/telegraf-nut-input/input.py
+    owner: bruth
+    group: bruth
+    mode: "0664"
+    backup: true
+    validate: >-
+      /usr/bin/python3 -c
+      'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' %s
+
+- name: Manage the existing Grafana alert provisioning files
+  ansible.builtin.copy:
+    src: "protected/alerting/{{ item }}"
+    dest: "/etc/grafana-provisioning12/alerting/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    validate: /usr/bin/python3 -m json.tool %s
+  diff: false
+  no_log: true
+  loop:
+    - homelab-asrock-graylog-disk.json
+    - homelab-graylog-backup.json
+    - homelab-graylog-ingest.json
+    - homelab-graylog-senders.json
+    - homelab-wakapi.json
+
+- name: Manage Scrypted forwarding to the Graylog alias
+  ansible.builtin.copy:
+    src: scrypted-graylog.conf
+    dest: /etc/rsyslog.d/scrypted-graylog.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    # AppArmor only lets rsyslog read config from its normal paths.
+    validate: >-
+      /usr/bin/unshare --mount --propagation private
+      /bin/sh -ec '
+      scratch=$(/usr/bin/mktemp -d);
+      trap "/usr/bin/rm -rf -- \"$scratch\"" EXIT;
+      /usr/bin/cp -af /etc/rsyslog.d/. "$scratch/";
+      /usr/bin/install -m 0644 "$1" "$scratch/scrypted-graylog.conf";
+      /usr/bin/mount --bind "$scratch" /etc/rsyslog.d;
+      /usr/sbin/rsyslogd -N1 -f /etc/rsyslog.conf
+      ' validate %s
+  notify: Restart Beelink rsyslog
+
+- name: Install the monitoring startup script
+  ansible.builtin.copy:
+    src: beelink-monitoring-start
+    dest: /usr/local/sbin/beelink-monitoring-start
+    owner: root
+    group: root
+    mode: "0755"
+    validate: /bin/sh -n %s
+  notify: Reload Beelink monitoring systemd configuration
+
+- name: Create the monitoring systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker-compose@influxdb-grafana.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install monitoring startup ordering and mount requirements
+  ansible.builtin.copy:
+    src: 10-monitoring-start.conf
+    dest: /etc/systemd/system/docker-compose@influxdb-grafana.service.d/10-monitoring-start.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload Beelink monitoring systemd configuration
+
+- name: Enable the existing monitoring instance at boot
+  ansible.builtin.systemd_service:
+    name: docker-compose@influxdb-grafana.service
+    enabled: true
