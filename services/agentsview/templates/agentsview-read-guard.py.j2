@@ -6,7 +6,10 @@ Serves the read side of the raw transcript archive to agentsview-rehydrate:
   lookup <session-id> [<ordinal>]
                          JSON describing where the session's raw files live,
                          plus the transcript entry behind an AgentsView
-                         message ordinal when one is given
+                         message ordinal when one is given. The NAS uses its
+                         local index until the cutover marker is present.
+  lookup-pilot <session-id> [<ordinal>]
+                         explicitly use the LXC index when a relay is configured
   rsync --server --sender ...
                          a read-only rsync of files under the sources root
 
@@ -22,7 +25,9 @@ import sqlite3
 import sys
 
 ROOT = "{{ agentsview_sources_root }}"
-DB = "{{ agentsview_root }}/data/sessions.db"
+DB = "{{ agentsview_index_db | default(agentsview_root ~ '/data/sessions.db') }}"
+INDEX_SSH_CONFIG = "{{ agentsview_index_ssh_config | default('') }}"
+INDEX_ACTIVE = "{{ agentsview_index_active_file | default('') }}"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 SHORT = re.compile(r"^-[mtrlvzcIu]+(e\.[A-Za-z]*)?$")
 LONG = re.compile(r"^--timeout=[0-9]+$")
@@ -98,6 +103,10 @@ def send(argv):
         deny("unexpected argument layout")
     opts, paths = argv[3:dot], argv[dot + 1:]
     bad = [o for o in opts if not (SHORT.match(o) or LONG.match(o))]
+    # rsync 3.x encodes --append-verify as two --append flags. Only
+    # the mirror may request it, and only on this read-only sender.
+    if mode == ["mirror"] and bad == ["--append", "--append"]:
+        bad = []
     if bad:
         deny("option not allowed: %s" % " ".join(bad))
     if not paths:
@@ -118,13 +127,42 @@ try:
     argv = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
 except ValueError:
     deny("unparsable command")
-if len(argv) in (2, 3) and argv[0] == "lookup":
+mode = sys.argv[1:]
+if len(argv) in (2, 3) and argv[0] in ("lookup", "lookup-pilot") and mode != ["mirror"]:
     if not re.fullmatch("(codex:)?" + UUID, argv[1]):
         deny("invalid session id")
     if len(argv) == 3 and not re.fullmatch("[0-9]{1,9}", argv[2]):
         deny("invalid ordinal")
+    if argv[0] == "lookup-pilot" or (INDEX_ACTIVE and os.path.isfile(INDEX_ACTIVE)):
+        if not INDEX_SSH_CONFIG:
+            deny("pilot lookup unavailable")
+        os.execv("/usr/bin/ssh", [
+            "ssh", "-F", INDEX_SSH_CONFIG, "agentsview-index", "lookup", *argv[1:]
+        ])
     lookup(argv[1], int(argv[2]) if len(argv) == 3 else None)
-elif argv[:3] == ["rsync", "--server", "--sender"]:
+elif mode == ["mirror"] and argv == ["codex-receipts"]:
+    # rsync preserves the writer's mtime. NAS ctime records receipt, even
+    # for an append to a rollout created months ago. Never read its body.
+    import time
+    cutoff = time.time() - 48 * 3600
+    receipts = {}
+    def scan_error(error):
+        raise error
+
+    for source in {{ agentsview_upload_sources.values() | map(attribute='dir') | list | to_json }}:
+        base = os.path.join(ROOT, source, "codex", "sessions")
+        for directory, _, names in os.walk(base, onerror=scan_error):
+            for name in names:
+                if not re.fullmatch(r"rollout-.*-" + UUID + r"\.jsonl", name):
+                    continue
+                path = os.path.join(directory, name)
+                st = os.stat(path, follow_symlinks=False)
+                if st.st_ctime >= cutoff and st.st_size:
+                    receipts[os.path.relpath(path, ROOT)] = [
+                        int(st.st_ctime), st.st_size, int(st.st_mtime)
+                    ]
+    json.dump(receipts, sys.stdout)
+elif argv[:3] == ["rsync", "--server", "--sender"] and mode != ["index"]:
     send(argv)
 else:
     deny("only lookup and rsync reads are allowed")

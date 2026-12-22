@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the AgentsView NAS port restriction periodically
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=60s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

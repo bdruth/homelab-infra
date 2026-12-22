@@ -10,16 +10,16 @@
   hosts: synology1
   gather_facts: false
   tasks:
-    - name: Check that the AgentsView container is running
+    - name: Check that the AgentsView daemon is healthy
       ansible.builtin.command: >-
-        /usr/local/bin/docker inspect -f '{{ "{{" }}.State.Running{{ "}}" }}'
+        /usr/local/bin/docker inspect -f '{{ "{{" }}.State.Health.Status{{ "}}" }}'
         agentsview-pilot-agentsview-1
-      register: agentsview_running
+      register: agentsview_health
       changed_when: false
-      failed_when: agentsview_running.stdout != 'true'
-      retries: 6
+      failed_when: agentsview_health.stdout != 'healthy'
+      retries: 90
       delay: 10
-      until: agentsview_running.stdout == 'true'
+      until: agentsview_health.stdout == 'healthy'
 
 - name: Verify upload schedules
   hosts: agentsview_uploaders

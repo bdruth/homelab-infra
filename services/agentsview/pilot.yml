@@ -1,0 +1,225 @@
+---
+# Run against the Terraform-created staging guest only:
+# ansible-playbook -i '<guest-ip>,' -u root services/agentsview/pilot.yml
+- name: Configure the AgentsView LXC pilot
+  hosts: all
+  gather_facts: false
+  vars:
+    # CT104 ran 0.52.0 from 2026-12-21. 0.52 migrates sessions.db one way, so
+    # an older pin here would leave the unit pointing at a binary that cannot
+    # open the archive. Take a Proxmox snapshot before raising the pin.
+    agentsview_pilot_version: "0.52.0"
+    agentsview_pilot_sha256: 2435b7ef4029297aeeee9dd3c36cfd9a0b77f83562d8fe763849d97c18c38489
+    agentsview_pilot_dir: /opt/agentsview/{{ agentsview_pilot_version }}
+    # Expected [vector] settings in /data/config.toml. AgentsView rewrites
+    # config.toml with its own TOML encoder, so this play only checks them.
+    # A change to model, dimension, prefixes or input size makes the index
+    # stale until a new generation is built (about 8 hours on one RTX 3070).
+    agentsview_pilot_vector:
+      enabled: true
+      embeddings:
+        model: nomic-embed-text
+        dimension: 256
+        request_dimensions: true
+        max_input_chars: 4000
+        model_context_tokens: 2048
+        query_prefix: "search_query: "
+        document_prefix: "search_document: "
+        servers:
+          beelink-gti:
+            endpoint: http://192.168.7.151:11434/v1
+            concurrency: 1
+            timeout: 120s
+  tasks:
+    - name: Identify the staging guest before configuring it
+      ansible.builtin.raw: hostname -s
+      register: agentsview_hostname
+      changed_when: false
+      failed_when: agentsview_hostname.stdout | trim != 'agentsview-pilot'
+
+    - name: Check that both pilot volumes are mounted
+      ansible.builtin.raw: mountpoint -q /data && mountpoint -q /sources
+      changed_when: false
+
+    - name: Install Python for Ansible if necessary
+      ansible.builtin.raw: test -x /usr/bin/python3 || (apt-get update && apt-get install -y python3)
+      changed_when: false
+
+    - name: Install runtime dependencies
+      ansible.builtin.apt:
+        name: [ca-certificates, nftables, openssl, rsync]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install the pilot ingress policy
+      ansible.builtin.copy:
+        dest: /etc/nftables.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/nft -c -f %s
+        content: |
+          #!/usr/sbin/nft -f
+          flush ruleset
+          table inet agentsview {
+            chain input {
+              type filter hook input priority filter; policy accept;
+              iifname "lo" accept
+              ip saddr 192.168.7.198 tcp dport 8080 accept
+              tcp dport 8080 drop
+            }
+          }
+      notify: Reload pilot firewall
+
+    - name: Enable the pilot ingress policy
+      ansible.builtin.systemd_service:
+        name: nftables
+        enabled: true
+        state: started
+
+    - name: Check for the deployed forced-command SSH policy
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/agentsview-index.conf
+      register: agentsview_index_policy
+
+    - name: Create service account
+      ansible.builtin.user:
+        name: agentsview
+        system: true
+        home: /data
+        create_home: false
+        shell: "{{ '/bin/sh' if agentsview_index_policy.stat.exists else '/usr/sbin/nologin' }}"
+
+    - name: Create pilot service directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "{{ item.mode }}"
+        state: directory
+      loop:
+        - {path: "{{ agentsview_pilot_dir }}", owner: root, mode: "0755"}
+        - {path: /etc/agentsview, owner: root, mode: "0755"}
+        - {path: /data, owner: agentsview, mode: "0700"}
+        - {path: /sources, owner: agentsview, mode: "0700"}
+
+    - name: Download pinned AgentsView release
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/kenn-io/agentsview/releases/download/v{{ agentsview_pilot_version
+          }}/agentsview_{{ agentsview_pilot_version }}_linux_amd64.tar.gz
+        dest: "{{ agentsview_pilot_dir }}/release.tar.gz"
+        checksum: sha256:{{ agentsview_pilot_sha256 }}
+        mode: "0644"
+
+    - name: Extract the pinned release
+      ansible.builtin.unarchive:
+        remote_src: true
+        src: "{{ agentsview_pilot_dir }}/release.tar.gz"
+        dest: "{{ agentsview_pilot_dir }}"
+        creates: "{{ agentsview_pilot_dir }}/agentsview"
+
+    - name: Verify the native binary starts
+      ansible.builtin.command: "{{ agentsview_pilot_dir }}/agentsview --version"
+      register: agentsview_pilot_binary
+      changed_when: false
+      failed_when: >-
+        agentsview_pilot_binary.rc != 0 or
+        ('v' ~ agentsview_pilot_version) not in agentsview_pilot_binary.stdout
+
+    - name: Set ownership of the installed binary
+      ansible.builtin.file:
+        path: "{{ agentsview_pilot_dir }}/agentsview"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Generate an independent staging API token
+      ansible.builtin.command:
+        cmd: /bin/sh -c 'umask 027; openssl rand -hex 32 > /etc/agentsview/token'
+        creates: /etc/agentsview/token
+      no_log: true
+
+    - name: Set staging token permissions
+      ansible.builtin.file:
+        path: /etc/agentsview/token
+        owner: root
+        group: agentsview
+        mode: "0640"
+
+    - name: Set the canonical HTTPS origin
+      ansible.builtin.lineinfile:
+        path: /data/config.toml
+        regexp: '^public_url\s*='
+        line: 'public_url = "https://agentsview.cusack-ruth.name"'
+        insertbefore: BOF
+        create: true
+        owner: agentsview
+        group: agentsview
+        mode: "0600"
+
+    # Since 0.47 the default pauses local ingestion after 10 minutes without
+    # an HTTP request. Transcripts arrive through the mirror while nobody is
+    # browsing, so keep ingestion running. Takes effect on the next restart.
+    - name: Keep ingestion running while nobody is browsing
+      ansible.builtin.lineinfile:
+        path: /data/config.toml
+        regexp: '^sync_idle_after\s*='
+        line: 'sync_idle_after = "0"'
+        insertafter: '^public_url\s*='
+      diff: false
+      notify: Note that AgentsView needs a restart
+
+    - name: Read the semantic search settings
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - "import json, tomllib; print(json.dumps(tomllib.load(open('/data/config.toml', 'rb')).get('vector', {})))"
+      register: agentsview_pilot_vector_live
+      changed_when: false
+      check_mode: false
+
+    - name: Check the semantic search settings
+      ansible.builtin.assert:
+        that: agentsview_pilot_vector_live.stdout | from_json == agentsview_pilot_vector
+        fail_msg: >-
+          [vector] in /data/config.toml differs from agentsview_pilot_vector.
+          Edit it by hand with the service stopped, keep a backup, and expect
+          a rebuild if a model, dimension, prefix or input setting changed.
+          Live: {{ agentsview_pilot_vector_live.stdout }}
+        quiet: true
+
+    - name: Install the AgentsView pilot unit
+      ansible.builtin.template:
+        src: templates/agentsview-pilot.service.j2
+        dest: /etc/systemd/system/agentsview-pilot.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload pilot systemd units
+        - Note that AgentsView needs a restart
+
+    - name: Enable the service for boot once the archive is ready
+      ansible.builtin.systemd_service:
+        name: agentsview-pilot
+        daemon_reload: true
+        enabled: true
+
+  handlers:
+    - name: Reload pilot firewall
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: reloaded
+
+    - name: Reload pilot systemd units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    # A restart re-runs startup maintenance and can take minutes (an upgrade
+    # took hours), so it is left to the operator:
+    #   systemctl restart agentsview-pilot
+    - name: Note that AgentsView needs a restart
+      ansible.builtin.debug:
+        msg: Restart agentsview-pilot to apply the new unit or config.toml.

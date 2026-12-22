@@ -1,0 +1,29 @@
+[Unit]
+Description=Mirror raw AgentsView transcripts from Synology
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/sources
+ConditionPathIsMountPoint=/sources
+
+[Service]
+Type=oneshot
+User=agentsview
+Group=agentsview
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/sources
+# Publish new files first. Preserve Codex inodes for verified appends, then
+# run a normal atomic pass over everything for rewrites and shorter files.
+{% set remote_shell = "/usr/bin/ssh -F /dev/null -i /etc/agentsview/mirror/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/agentsview/mirror/known_hosts -o ConnectTimeout=15" %}
+{% for source in agentsview_upload_sources.values() %}
+ExecStart=/usr/bin/rsync -rt --ignore-existing --timeout=300 -e "{{ remote_shell }}" {{ agentsview_nas_user }}@{{ agentsview_nas_address }}:{{ source.dir }} /sources/
+{% endfor %}
+{% for source in agentsview_upload_sources.values() %}
+ExecStart=/usr/bin/rsync -rt --existing --append-verify --timeout=300 -e "{{ remote_shell }}" {{ agentsview_nas_user }}@{{ agentsview_nas_address }}:{{ source.dir }}/codex/sessions/ /sources/{{ source.dir }}/codex/sessions/
+{% endfor %}
+{% for source in agentsview_upload_sources.values() %}
+ExecStart=/usr/bin/rsync -rt --timeout=300 -e "{{ remote_shell }}" {{ agentsview_nas_user }}@{{ agentsview_nas_address }}:{{ source.dir }} /sources/
+{% endfor %}
+TimeoutStartSec=2h
