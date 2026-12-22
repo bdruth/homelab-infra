@@ -17,9 +17,9 @@
   kubernetes.core.helm:
     name: "{{ release_name }}"
     chart_ref: "{{ chart_repo_name }}/{{ chart_name }}"
+    chart_version: "{{ nats_chart_version }}"
     namespace: "{{ nats_namespace }}"
     create_namespace: false
     values: "{{ nats_chart_values }}"
     wait: true
     wait_timeout: 60s
-    # chart_version omitted to use latest chart
