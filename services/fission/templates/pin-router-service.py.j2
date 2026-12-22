@@ -1,0 +1,35 @@
+#!/usr/bin/python3 -I
+"""Preserve the configured NodePort on the Fission LoadBalancer service."""
+
+import sys
+
+import yaml
+
+
+namespace = {{ fission_namespace | to_json }}
+node_port = {{ fission_chart_values.routerPort | int }}
+documents = [document for document in yaml.safe_load_all(sys.stdin) if document is not None]
+routers = [
+    document
+    for document in documents
+    if document.get("kind") == "Service"
+    and document["metadata"]["name"] == "router"
+    and document["metadata"].get("namespace", namespace) == namespace
+]
+if len(routers) != 1:
+    raise ValueError("Expected exactly one public Fission router")
+
+spec = routers[0]["spec"]
+ports = spec["ports"]
+if (
+    spec["type"] != "LoadBalancer"
+    or len(ports) != 1
+    or ports[0]["port"] != 80
+    or ports[0]["targetPort"] != 8888
+):
+    raise ValueError("Unexpected Fission router Service definition")
+if not 1 <= node_port <= 65535 or ports[0].get("nodePort", node_port) != node_port:
+    raise ValueError("Invalid NodePort or router already declares a different NodePort")
+
+ports[0]["nodePort"] = node_port
+yaml.safe_dump_all(documents, sys.stdout, explicit_start=True, sort_keys=False)

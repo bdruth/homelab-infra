@@ -100,13 +100,20 @@ fission_keda_enabled: true
 keda_chart_repo_name: kedacore
 keda_chart_repo_url: https://kedacore.github.io/charts
 keda_chart_name: keda
-keda_chart_version: "2.17.2"
+keda_chart_version: "2.19.0"
 keda_release_name: keda
 keda_namespace: keda
 keda_chart_values: {}
 ```
 
-`keda_chart_version` is pinned rather than left empty: KEDA was adopted from a pre-existing manual `helm install`, so it tracks the version already running instead of silently upgrading.
+The Fission and KEDA chart pins match the verified GTi releases. The CRDs follow
+the Fission chart version. The CLI version is configured independently.
+
+On GTi, the Fission router remains a LoadBalancer service with NodePort 31091.
+The role uses a Helm post-renderer to preserve the port when the chart omits it
+for LoadBalancer services. With the chart's NetworkPolicies enabled, the
+configured `fission_internal_router_client` allows the scraper connector in the
+default namespace to reach the internal router on TCP 8889.
 
 ## Usage Example
 

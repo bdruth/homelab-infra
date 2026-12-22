@@ -14,22 +14,19 @@
 
 - name: Install Fission CRDs using server-side apply (workaround for annotation size limit)
   kubernetes.core.k8s:
-    src: "{{ item }}"
+    src: >-
+      https://raw.githubusercontent.com/fission/fission/v{{ fission_chart_version | regex_replace('^v', '') }}/crds/v1/fission.io_{{ item }}.yaml
     state: present
     apply: true
     server_side_apply:
       field_manager: ansible
     wait: true
     wait_timeout: 300
-  loop:
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_canaryconfigs.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_environments.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_functions.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_httptriggers.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_kuberneteswatchtriggers.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_messagequeuetriggers.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_packages.yaml"
-    - "https://raw.githubusercontent.com/fission/fission/v{{ fission_cli_resolved_version | default('1.21.0') }}/crds/v1/fission.io_timetriggers.yaml"
+  loop: >-
+    {{ ['canaryconfigs', 'environments', 'functions', 'httptriggers',
+        'kuberneteswatchtriggers', 'messagequeuetriggers', 'packages', 'timetriggers']
+       + (['fissiontenants'] if (fission_chart_version | regex_replace('^v', ''))
+          is version('1.27.0', '>=', version_type='semver') else []) }}
 
 - name: Ensure Fission namespace exists
   kubernetes.core.k8s:
@@ -37,15 +34,6 @@
     kind: Namespace
     name: "{{ fission_namespace }}"
     state: present
-
-- name: Deploy or upgrade Fission release
-  kubernetes.core.helm:
-    name: "{{ release_name }}"
-    chart_ref: "{{ chart_repo_name }}/{{ chart_name }}"
-    namespace: "{{ fission_namespace }}"
-    create_namespace: false
-    values: "{{ fission_chart_values }}"
-    # chart_version omitted to use latest chart
 
 - name: Add KEDA Helm repository
   kubernetes.core.helm_repository:
@@ -71,10 +59,67 @@
     values: "{{ keda_chart_values }}"
   when: fission_keda_enabled | bool
 
+- name: Configure the Fission Helm release
+  vars:
+    fission_pin_router_port: >-
+      {{ fission_chart_values.routerServiceType | default('') == 'LoadBalancer'
+         and fission_chart_values.routerPort is defined }}
+    fission_router_post_renderer: /usr/local/bin/fission-pin-router-service
+  block:
+    - name: Install the LoadBalancer NodePort post-renderer
+      ansible.builtin.template:
+        src: pin-router-service.py.j2
+        dest: "{{ fission_router_post_renderer }}"
+        owner: root
+        group: root
+        mode: '0755'
+      when: fission_pin_router_port | bool
+
+    - name: Deploy or upgrade Fission release
+      kubernetes.core.helm:
+        name: "{{ release_name }}"
+        chart_ref: "{{ chart_repo_name }}/{{ chart_name }}"
+        chart_version: "{{ fission_chart_version }}"
+        namespace: "{{ fission_namespace }}"
+        create_namespace: false
+        values: "{{ fission_chart_values }}"
+        post_renderer: "{{ fission_router_post_renderer if fission_pin_router_port | bool else omit }}"
+
+- name: Allow the configured connector to reach the Fission internal router
+  kubernetes.core.k8s:
+    state: present
+    apply: true
+    server_side_apply:
+      field_manager: kubectl
+    definition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: "allow-{{ fission_internal_router_client.app }}-router-internal"
+        namespace: "{{ fission_namespace }}"
+      spec:
+        podSelector:
+          matchLabels:
+            application: fission-router
+            svc: router
+        policyTypes: [Ingress]
+        ingress:
+          - from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: "{{ fission_internal_router_client.namespace }}"
+                podSelector:
+                  matchLabels:
+                    app: "{{ fission_internal_router_client.app }}"
+            ports:
+              - port: 8889
+                protocol: TCP
+  when: fission_internal_router_client | length > 0
+
 - name: Fetch latest Fission CLI release info from GitHub
   ansible.builtin.uri:
     url: https://api.github.com/repos/fission/fission/releases/latest
-    return_content: yes
+    return_content: true
     headers:
       Accept: application/vnd.github.v3+json
   register: fission_latest_release
@@ -84,12 +129,15 @@
 
 - name: Resolve Fission CLI version
   ansible.builtin.set_fact:
-    fission_cli_resolved_version: "{{ fission_cli_version if fission_cli_version else (fission_latest_release.json.tag_name | regex_replace('^v','')) }}"
+    fission_cli_resolved_version: >-
+      {{ fission_cli_version or (fission_latest_release.json.tag_name | regex_replace('^v', '')) }}
   when: fission_cli_install | bool
 
 - name: Compute Fission CLI download URL
   ansible.builtin.set_fact:
-    fission_cli_url: "https://github.com/fission/fission/releases/download/v{{ fission_cli_resolved_version }}/fission-v{{ fission_cli_resolved_version }}-linux-amd64"
+    fission_cli_url: >-
+      {{ 'https://github.com/fission/fission/releases/download/v' ~ fission_cli_resolved_version
+         ~ '/fission-v' ~ fission_cli_resolved_version ~ '-linux-amd64' }}
   when: fission_cli_install | bool
 
 - name: Download Fission CLI binary to /usr/local/bin
