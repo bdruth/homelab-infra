@@ -1,14 +1,16 @@
 ---
 # MicroK8s handlers
 
-- name: restart microk8s
+- name: Restart MicroK8s
   ansible.builtin.shell: |
     microk8s stop
     sleep 5
     microk8s start
+  register: microk8s_restart_result
+  changed_when: microk8s_restart_result.rc == 0
   listen: restart microk8s
 
-- name: restart rsyslog
+- name: Restart rsyslog
   ansible.builtin.systemd:
     name: rsyslog
     state: restarted

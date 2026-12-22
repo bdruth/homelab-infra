@@ -10,6 +10,7 @@
         key: "microk8s_hosts"
       when: "'microk8s' in hostvars[inventory_hostname].get('host_roles', [])"
       changed_when: false
+      tags: [verify]
 
 - name: Validate MicroK8s configuration
   hosts: microk8s_hosts
@@ -20,3 +21,4 @@
   tasks:
     - name: Import MicroK8s test tasks
       ansible.builtin.import_tasks: "tasks/test.yml"
+      tags: [verify]

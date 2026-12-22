@@ -6,6 +6,10 @@
     HTTP_Server   On
     HTTP_Listen   0.0.0.0
     HTTP_Port     2020
+    storage.path  /buffer/chunks
+    storage.sync  normal
+    storage.checksum on
+    storage.max_chunks_up 32
 
 [INPUT]
     Name              tail
@@ -15,18 +19,26 @@
     Tag               kube.*
     Mem_Buf_Limit     5MB
     Skip_Long_Lines   On
+    storage.type      filesystem
+    DB                /buffer/tail.db
 
 [INPUT]
     Name              systemd
+    Path              /var/log/journal
     Tag               host.*
     Systemd_Filter    _SYSTEMD_UNIT=kubelet.service
     Systemd_Filter    _SYSTEMD_UNIT=containerd.service
+    Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-kubelite.service
+    Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-containerd.service
+    Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-k8s-dqlite.service
     Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-apiserver.service
     Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-controller-manager.service
     Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-scheduler.service
     Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-proxy.service
     Systemd_Filter    _SYSTEMD_UNIT=snap.microk8s.daemon-etcd.service
     Read_From_Tail    On
+    storage.type      filesystem
+    DB                /buffer/systemd.db
 
 [FILTER]
     Name              kubernetes
@@ -43,13 +55,21 @@
     Nested_under  kubernetes
     Add_prefix    kubernetes_
 
+[FILTER]
+    Name          modify
+    Match         *
+    Add           host ${FLUENT_BIT_NODE_NAME}
+
 [OUTPUT]
     Name                gelf
     Match               kube.*
     Host                {{ microk8s_fluentbit_gelf_host }}
     Port                {{ microk8s_fluentbit_gelf_port }}
     Mode                tcp
+    net.keepalive_max_recycle 4
     Gelf_Short_Message_Key log
+    Retry_Limit         no_limits
+    storage.total_limit_size 128M
 
 [OUTPUT]
     Name                gelf
@@ -57,4 +77,7 @@
     Host                {{ microk8s_fluentbit_gelf_host }}
     Port                {{ microk8s_fluentbit_gelf_port }}
     Mode                tcp
-    Gelf_Short_Message_Key message
+    net.keepalive_max_recycle 4
+    Gelf_Short_Message_Key MESSAGE
+    Retry_Limit         no_limits
+    storage.total_limit_size 128M

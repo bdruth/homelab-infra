@@ -23,9 +23,9 @@
     - snapd_check.rc != 0
 
 - name: Install Helm via snap
-  ansible.builtin.snap:
+  community.general.snap:
     name: helm
-    classic: yes
+    classic: true
     state: present
   when: install_microk8s | bool
 
@@ -33,7 +33,7 @@
   ansible.builtin.apt:
     name: python3-kubernetes
     state: present
-    update_cache: yes
+    update_cache: true
   when:
     - install_microk8s | bool
     - ansible_pkg_mgr == 'apt'
@@ -48,6 +48,8 @@
 - name: Install MicroK8s via snap
   ansible.builtin.command: >
     snap install microk8s --classic --channel={{ microk8s_channel }}
+  register: microk8s_install_result
+  changed_when: microk8s_install_result.rc == 0
   when:
     - install_microk8s | bool
     - microk8s_installed.rc != 0
@@ -59,7 +61,6 @@
     groups: microk8s
     append: true
   when: install_microk8s | bool
-  notify: restart microk8s
 
 - name: Create .kube directory for current user
   ansible.builtin.file:
@@ -102,7 +103,9 @@
 
 - name: Parse enabled addons from status
   ansible.builtin.set_fact:
-    microk8s_enabled_addons: "{{ (microk8s_status_yaml.stdout | from_yaml).addons | selectattr('status', 'equalto', 'enabled') | map(attribute='name') | list }}"
+    microk8s_enabled_addons: >-
+      {{ (microk8s_status_yaml.stdout | from_yaml).addons
+         | selectattr('status', 'equalto', 'enabled') | map(attribute='name') | list }}
   when: install_microk8s | bool
 
 - name: Enable specified addons
@@ -114,15 +117,27 @@
   register: addon_enable_result
   changed_when: addon_enable_result.rc == 0
 
-- name: Create kubectl alias
-  ansible.builtin.lineinfile:
-    path: "{{ ansible_env.HOME }}/.bashrc"
-    line: "alias kubectl='microk8s kubectl'"
-    create: true
-    backup: true
+- name: Configure the kubectl alias
   when:
     - install_microk8s | bool
     - microk8s_kubectl_alias | bool
+  block:
+    - name: Check the existing Bash configuration permissions
+      ansible.builtin.stat:
+        path: "{{ ansible_env.HOME }}/.bashrc"
+        follow: true
+        get_checksum: false
+        get_attributes: false
+        get_mime: false
+      register: microk8s_bashrc
+
+    - name: Create kubectl alias
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_env.HOME }}/.bashrc"
+        line: "alias kubectl='microk8s kubectl'"
+        create: true
+        mode: "{{ microk8s_bashrc.stat.mode | default('0600') }}"
+        backup: true
 
 - name: Configure syslog forwarding for MicroK8s
   ansible.builtin.template:
@@ -152,23 +167,13 @@
     - install_microk8s | bool
     - microk8s_running_check.rc != 0
 
-- name: Check if MicroK8s auto-start is enabled
-  ansible.builtin.command: systemctl is-enabled snap.microk8s.daemon-kubelite.service
-  register: microk8s_enabled_check
-  failed_when: false
-  changed_when: false
-  when:
-    - install_microk8s | bool
-    - microk8s_auto_start | bool
-
 - name: Enable MicroK8s auto-start
-  ansible.builtin.command: systemctl enable snap.microk8s.daemon-kubelite.service
-  register: microk8s_enable_result
-  changed_when: microk8s_enable_result.rc == 0
+  ansible.builtin.systemd_service:
+    name: snap.microk8s.daemon-kubelite.service
+    enabled: true
   when:
     - install_microk8s | bool
     - microk8s_auto_start | bool
-    - microk8s_enabled_check.stdout != "enabled"
 
 # Fluent Bit adopts an already-running manual kubectl install (homelab-infra-51a.2) so a
 # cluster rebuild reproduces it; the DaemonSet ships kubelet/containerd/container logs to Graylog.
@@ -225,6 +230,15 @@
           namespace: "{{ microk8s_fluentbit_namespace }}"
   when: microk8s_fluentbit_enabled | bool
 
+- name: Ensure fluent-bit has a protected node-local buffer
+  ansible.builtin.file:
+    path: "{{ microk8s_fluentbit_buffer_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when: microk8s_fluentbit_enabled | bool
+
 - name: Deploy fluent-bit ConfigMap
   kubernetes.core.k8s:
     state: present
@@ -272,6 +286,10 @@
                 env:
                   - name: FLUENT_BIT_KUBERNETES_MODE
                     value: "on"
+                  - name: FLUENT_BIT_NODE_NAME
+                    valueFrom:
+                      fieldRef:
+                        fieldPath: spec.nodeName
                 securityContext:
                   privileged: true
                 volumeMounts:
@@ -282,6 +300,8 @@
                     readOnly: true
                   - name: fluent-bit-config
                     mountPath: /fluent-bit/etc/
+                  - name: outage-buffer
+                    mountPath: /buffer
             volumes:
               - name: varlog
                 hostPath:
@@ -292,4 +312,8 @@
               - name: fluent-bit-config
                 configMap:
                   name: fluent-bit-config
+              - name: outage-buffer
+                hostPath:
+                  path: "{{ microk8s_fluentbit_buffer_path }}"
+                  type: Directory
   when: microk8s_fluentbit_enabled | bool
