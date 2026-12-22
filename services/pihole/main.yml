@@ -420,6 +420,12 @@
         < /etc/pihole/ansible-gravity-config.sql
       args:
         executable: /bin/bash
+      register: gravity_config_apply
+      # FTL can hold gravity.db briefly after a restart ("database is locked").
+      # The script is one transaction, so a failed attempt changes nothing.
+      retries: 6
+      delay: 5
+      until: gravity_config_apply.rc == 0
       when: gravity_config_sql.changed
       changed_when: true
 
@@ -430,6 +436,12 @@
         < /etc/pihole/ansible-gravity-adlists.sql
       args:
         executable: /bin/bash
+      register: gravity_adlists_apply
+      # FTL can hold gravity.db briefly after a restart ("database is locked").
+      # The script is one transaction, so a failed attempt changes nothing.
+      retries: 6
+      delay: 5
+      until: gravity_adlists_apply.rc == 0
       when: gravity_adlists_sql.changed
       changed_when: true
 
