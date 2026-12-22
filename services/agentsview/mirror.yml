@@ -1,0 +1,128 @@
+---
+# Supply one host in agentsview_lxc and the existing Synology in nas_hosts.
+- name: Prepare the transcript mirror identity
+  hosts: agentsview_lxc
+  gather_facts: false
+  tasks:
+    - name: Verify the pilot hostname and mounted archive
+      ansible.builtin.shell: test "$(hostname -s)" = agentsview-pilot && mountpoint -q /sources
+      changed_when: false
+
+    - name: Create the mirror configuration directory
+      ansible.builtin.file:
+        path: /etc/agentsview/mirror
+        state: directory
+        owner: root
+        group: agentsview
+        mode: "0750"
+
+    - name: Generate a dedicated mirror SSH key
+      ansible.builtin.command:
+        cmd: ssh-keygen -q -t ed25519 -N "" -C agentsview-lxc-mirror -f /etc/agentsview/mirror/id_ed25519
+        creates: /etc/agentsview/mirror/id_ed25519
+
+    - name: Give the service exclusive read access to the private key
+      ansible.builtin.file:
+        path: /etc/agentsview/mirror/id_ed25519
+        owner: agentsview
+        group: agentsview
+        mode: "0600"
+
+    - name: Read the mirror public key
+      ansible.builtin.slurp:
+        src: /etc/agentsview/mirror/id_ed25519.pub
+      register: agentsview_mirror_pubkey
+
+- name: Authorize read-only transcript mirroring on Synology
+  hosts: nas_hosts
+  gather_facts: false
+  become: true
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Read the NAS SSH host key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: agentsview_mirror_nas_hostkey
+
+    - name: Install a separate guard for the mirror
+      tags: [ingestion]
+      ansible.builtin.template:
+        src: agentsview-read-guard.py.j2
+        dest: "{{ agentsview_read_guard }}-mirror"
+        owner: "1026"
+        group: "100"
+        mode: "0700"
+
+    - name: Restrict the mirror key to transcript reads from its guest IP
+      ansible.posix.authorized_key:
+        user: "{{ agentsview_nas_user }}"
+        key: "{{ hostvars[item].agentsview_mirror_pubkey.content | b64decode | trim }}"
+        key_options: 'restrict,from="{{ hostvars[item].ansible_host }}",command="{{ agentsview_read_guard }}-mirror mirror"'
+      loop: "{{ groups['agentsview_lxc'] }}"
+
+- name: Enable the local source mirror
+  hosts: agentsview_lxc
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Pin the NAS host key
+      ansible.builtin.copy:
+        content: "{{ agentsview_nas_address }} {{ hostvars[groups['nas_hosts'][0]].agentsview_mirror_nas_hostkey.content | b64decode | trim }}\n"
+        dest: /etc/agentsview/mirror/known_hosts
+        owner: root
+        group: agentsview
+        mode: "0640"
+
+    - name: Install the mirror service
+      tags: [ingestion]
+      ansible.builtin.template:
+        src: agentsview-mirror.service.j2
+        dest: /etc/systemd/system/agentsview-mirror.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the mirror timer
+      ansible.builtin.copy:
+        src: agentsview-mirror.timer
+        dest: /etc/systemd/system/agentsview-mirror.timer
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Start the timer
+      ansible.builtin.systemd_service:
+        name: agentsview-mirror.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Monitor NAS arrivals independently of the mirror
+      tags: [ingestion]
+      block:
+        - name: Install ingestion check and timer
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ item.dest }}"
+            owner: root
+            group: root
+            mode: "0644"
+          loop:
+            - { src: agentsview-ingestion.py, dest: /usr/local/bin/agentsview-ingestion.py }
+            - { src: agentsview-ingestion.timer, dest: /etc/systemd/system/agentsview-ingestion.timer }
+
+        - name: Install ingestion check service
+          ansible.builtin.template:
+            src: agentsview-ingestion.service.j2
+            dest: /etc/systemd/system/agentsview-ingestion.service
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Enable ingestion checks
+          ansible.builtin.systemd_service:
+            name: agentsview-ingestion.timer
+            daemon_reload: true
+            enabled: true
+            state: started
+          when: not ansible_check_mode

@@ -1,0 +1,145 @@
+---
+# Keep NAS rsync and uploader endpoints stable while routing ordinal lookups
+# to the guest that owns the active session index.
+- name: Prepare Synology's restricted index relay identity
+  hosts: nas_hosts
+  gather_facts: false
+  become: true
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Create the private relay directory
+      ansible.builtin.file:
+        path: "{{ agentsview_index_ssh_config | dirname }}"
+        state: directory
+        owner: "{{ agentsview_nas_user }}"
+        mode: "0700"
+
+    - name: Create a dedicated lookup key on the NAS
+      ansible.builtin.command:
+        cmd: ssh-keygen -q -t ed25519 -N "" -C agentsview-nas-index -f {{ agentsview_index_ssh_config | dirname }}/id_ed25519
+        creates: "{{ agentsview_index_ssh_config | dirname }}/id_ed25519"
+
+    - name: Restrict the relay private key
+      ansible.builtin.file:
+        path: "{{ agentsview_index_ssh_config | dirname }}/id_ed25519"
+        owner: "{{ agentsview_nas_user }}"
+        mode: "0600"
+
+    - name: Read the relay public key
+      ansible.builtin.slurp:
+        src: "{{ agentsview_index_ssh_config | dirname }}/id_ed25519.pub"
+      register: agentsview_index_pubkey
+
+- name: Serve only index lookups to the Synology relay
+  hosts: agentsview_lxc
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Verify the pilot hostname and mounted index
+      ansible.builtin.shell: test "$(hostname -s)" = agentsview-pilot && mountpoint -q /data
+      changed_when: false
+
+    - name: Read the LXC SSH host key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: agentsview_index_hostkey
+
+    - name: Install the index lookup guard
+      ansible.builtin.template:
+        src: agentsview-read-guard.py.j2
+        dest: /usr/local/bin/agentsview-index-guard
+        owner: root
+        group: root
+        mode: "0755"
+      vars:
+        agentsview_sources_root: /sources
+        agentsview_index_db: /data/sessions.db
+        agentsview_index_ssh_config: ""
+        agentsview_index_active_file: ""
+
+    - name: Install the restricted Synology key
+      ansible.builtin.copy:
+        content: >-
+          restrict,from="{{ agentsview_nas_address }}"
+          {{ hostvars[groups['nas_hosts'][0]].agentsview_index_pubkey.content | b64decode | trim }}
+        dest: /etc/agentsview/index_authorized_keys
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Route service-account SSH sessions exclusively to the lookup guard
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/agentsview-index.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+        content: |
+          Match User agentsview
+              AuthenticationMethods publickey
+              AuthorizedKeysFile /etc/agentsview/index_authorized_keys
+              DisableForwarding yes
+              PermitTTY no
+              ForceCommand /usr/local/bin/agentsview-index-guard index
+          Match all
+      notify: Reload SSH policy
+
+    - name: Activate the forced-command policy before enabling its login shell
+      ansible.builtin.meta: flush_handlers
+
+    - name: Give the forced command an executable shell
+      ansible.builtin.user:
+        name: agentsview
+        shell: /bin/sh
+
+  handlers:
+    - name: Validate the complete SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      listen: Reload SSH policy
+
+    - name: Reload the SSH daemon
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      listen: Reload SSH policy
+
+- name: Enable the explicit pilot lookup route on Synology
+  hosts: nas_hosts
+  gather_facts: false
+  become: true
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Pin the lookup server's host key
+      ansible.builtin.copy:
+        content: >-
+          {{ hostvars[groups['agentsview_lxc'][0]].ansible_host }}
+          {{ hostvars[groups['agentsview_lxc'][0]].agentsview_index_hostkey.content | b64decode | trim }}
+        dest: "{{ agentsview_index_ssh_config | dirname }}/known_hosts"
+        owner: "{{ agentsview_nas_user }}"
+        mode: "0600"
+
+    - name: Configure the lookup relay
+      ansible.builtin.copy:
+        dest: "{{ agentsview_index_ssh_config }}"
+        owner: "{{ agentsview_nas_user }}"
+        mode: "0600"
+        content: |
+          Host agentsview-index
+              HostName {{ hostvars[groups['agentsview_lxc'][0]].ansible_host }}
+              User agentsview
+              IdentityFile {{ agentsview_index_ssh_config | dirname }}/id_ed25519
+              UserKnownHostsFile {{ agentsview_index_ssh_config | dirname }}/known_hosts
+              HostKeyAlgorithms ssh-ed25519
+              StrictHostKeyChecking yes
+              IdentitiesOnly yes
+              BatchMode yes
+              ConnectTimeout 10
+
+    - name: Install the guard with both lookup routes
+      ansible.builtin.template:
+        src: agentsview-read-guard.py.j2
+        dest: "{{ agentsview_read_guard }}"
+        owner: "{{ agentsview_nas_user }}"
+        group: "100"
+        mode: "0700"

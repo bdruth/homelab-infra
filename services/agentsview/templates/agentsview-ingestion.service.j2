@@ -1,0 +1,19 @@
+[Unit]
+Description=Check NAS Codex arrivals against the live AgentsView index
+After=network-online.target
+RequiresMountsFor=/data /sources
+
+[Service]
+Type=oneshot
+User=agentsview
+Group=agentsview
+ExecStartPre=/usr/bin/mountpoint -q /sources
+ExecStartPre=/usr/bin/mountpoint -q /data
+ExecStart=/usr/bin/python3 /usr/local/bin/agentsview-ingestion.py {{ agentsview_nas_user }}@{{ agentsview_nas_address }}
+StateDirectory=agentsview-ingestion
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=2min

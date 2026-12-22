@@ -18,7 +18,7 @@
       - agentsview_paths.results[3].stat.uid == 1026
     fail_msg: Existing AgentsView data, sources, token, or ownership differs; inspect before convergence.
 
-- name: Install proxy-only Docker forwarding rule at boot
+- name: Install AgentsView port restriction at boot
   ansible.builtin.copy:
     src: agentsview-proxy-firewall.sh
     dest: /usr/local/etc/rc.d/agentsview-proxy-firewall.sh
@@ -26,9 +26,32 @@
     group: root
     mode: "0755"
 
-- name: Enforce proxy-only Docker forwarding rule now
+- name: Enforce the AgentsView port restriction now
   ansible.builtin.command: /usr/local/etc/rc.d/agentsview-proxy-firewall.sh start
   changed_when: false
+
+- name: Install AgentsView firewall reconciliation units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - agentsview-proxy-firewall.service
+    - agentsview-proxy-firewall.timer
+  register: agentsview_firewall_units
+
+- name: Enable periodic AgentsView firewall reconciliation
+  ansible.builtin.systemd_service:
+    name: agentsview-proxy-firewall.timer
+    daemon_reload: "{{ agentsview_firewall_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if agentsview_firewall_units.changed else 'started' }}"
+
+- name: Record NAS AgentsView Docker lifecycle and health events
+  ansible.builtin.import_tasks: docker_events.yml
+  tags: agentsview-events
 
 - name: Set AgentsView browser URL and trusted origin
   ansible.builtin.lineinfile:
@@ -52,6 +75,23 @@
   diff: false
   notify: Restart AgentsView
 
+- name: Create AgentsView script directory
+  ansible.builtin.file:
+    path: "{{ agentsview_root }}/bin"
+    state: directory
+    owner: "1026"
+    group: "100"
+    mode: "0700"
+
+- name: Install guarded AgentsView container entrypoint
+  ansible.builtin.copy:
+    src: agentsview-entrypoint.sh
+    dest: "{{ agentsview_root }}/bin/agentsview-entrypoint.sh"
+    owner: "1026"
+    group: "100"
+    mode: "0700"
+  notify: Restart AgentsView
+
 - name: Adopt existing AgentsView compose definition
   ansible.builtin.copy:
     src: compose.yaml
@@ -64,14 +104,6 @@
 
 # Transcript uploads: each agentsview_uploaders host pushes with its own key,
 # forced through the guard into sources/<dir>/ only.
-- name: Create upload guard directory
-  ansible.builtin.file:
-    path: "{{ agentsview_root }}/bin"
-    state: directory
-    owner: "1026"
-    group: "100"
-    mode: "0700"
-
 - name: Install upload guard
   ansible.builtin.template:
     src: agentsview-upload-guard.py.j2
