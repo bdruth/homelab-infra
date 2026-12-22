@@ -16,12 +16,13 @@
     dest: "{{ authelia_proxy_root }}/authelia/configuration.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
     validate: >-
       sh -c 'docker cp %s authelia:/tmp/validate.yml
       && docker exec authelia authelia validate-config --config /tmp/validate.yml;
       rc=$?; docker exec authelia rm -f /tmp/validate.yml; exit $rc'
   diff: false
+  no_log: true
   notify: Restart Authelia
 
 - name: Copy Authelia users database
@@ -30,8 +31,9 @@
     dest: "{{ authelia_proxy_root }}/authelia/users_database.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
   diff: false
+  no_log: true
   notify: Restart Authelia
 
 - name: Copy certbot Cloudflare credentials
@@ -40,8 +42,9 @@
     dest: "{{ authelia_proxy_root }}/data/certbot/conf/credentials.ini"
     owner: "{{ authelia_proxy_owner }}"
     group: "{{ authelia_proxy_owner }}"
-    mode: "0644"
+    mode: "0600"
   diff: false
+  no_log: true
 
 - name: Copy certbot-provided nginx TLS settings
   ansible.builtin.copy:

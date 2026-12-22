@@ -11,7 +11,7 @@ networks:
 
 services:
   authelia:
-    image: authelia/authelia
+    image: docker.io/authelia/authelia:4.39.28
     container_name: authelia
     volumes:
       - /opt/authelia-lite/authelia:/config
@@ -41,7 +41,7 @@ services:
       driver: journald
 
   redis:
-    image: redis:alpine
+    image: docker.io/library/redis:8.6.8-alpine3.23@sha256:560c2beb31bcae27bd07dd8579229eb31f38f44627bd9d6eb8debf005b50beb0
     container_name: redis
     volumes:
       - /opt/authelia-lite/redis:/data
@@ -57,7 +57,7 @@ services:
 
   nginx:
     restart: unless-stopped
-    image: nginx
+    image: docker.io/library/nginx:1.31.10
     container_name: nginx
     volumes:
       - /opt/authelia-lite/data/nginx:/etc/nginx/conf.d:ro
@@ -88,7 +88,7 @@ services:
 
   certbot:
     restart: unless-stopped
-    image: certbot/dns-cloudflare
+    image: docker.io/certbot/dns-cloudflare@sha256:9671b52569ee4202cef885a31c8206d6240cee9ce4ec3dc7c67377c859b8187a
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --force-renewal --dns-cloudflare --dns-cloudflare-credentials /root/cloudflare.ini --dns-cloudflare-propagation-seconds 15 --email bdruth@gmail.com --agree-tos --no-eff-email; tar chf - -C /etc/letsencrypt/live/cusack-ruth.name $$(cd /etc/letsencrypt/live/cusack-ruth.name && ls *.pem) | base64 | openssl enc -aes-256-cbc -a -pbkdf2 -iter 100000 -pass env:CERT_ENC_PASS > /etc/letsencrypt/current-certs.zip.enc; sleep 48h & wait $${!}; done;'"
     volumes:
       - /opt/authelia-lite/data/certbot/conf:/etc/letsencrypt
