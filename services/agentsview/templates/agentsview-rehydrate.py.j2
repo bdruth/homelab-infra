@@ -5,7 +5,7 @@ Managed by homelab-infra services/agentsview.
 
   agentsview-rehydrate <session id or AgentsView URL> [--cwd DIR]
                        [--fork | --in-place] [--at ORDINAL]
-                       [--from DIR] [--print]
+                       [--from DIR] [--trim] [--print] [--t3]
 
 The raw transcript (and, for Claude, its tool-results, subagent and
 file-history sidecars) comes byte for byte from the NAS archive, so the
@@ -33,7 +33,13 @@ restore it asks the running T3 Code app to import the T3 project that
 contains the session's directory, the same import as T3's welcome screen.
 T3 resumes an imported session under its own id, so a session from another
 machine is copied under a new id first, as --at does; the original is not
-placed. A Codex session from another machine needs --in-place.
+placed. A Codex session from another machine needs --in-place or --trim.
+
+--trim (Codex only) starts a new session holding the session header, the
+last compaction and everything after it. Codex resumes from that point
+anyway, so the model sees the same context, but the copy is far smaller.
+T3 Code cannot import a Codex session with more than 32 MiB of messages,
+so --t3 trims such a session by itself; --trim forces it.
 """
 import argparse
 import base64
@@ -49,6 +55,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 import uuid as uuidlib
@@ -70,6 +77,10 @@ CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
 EXCLUDE_DIR = os.path.join(HOME, ".local/state/agentsview/upload-exclude")
 T3_HOME = os.environ.get("T3CODE_HOME") or os.path.join(HOME, ".t3")
 T3_CLI = os.path.join(T3_HOME, "bin", "t3")
+# T3 Code 0.1.13 keeps every visible message of a Codex session it imports
+# (Claude sessions are cut to the last 200) and gives up past these limits.
+T3_HISTORY_BUDGET = 32 * 1024 * 1024
+T3_MAX_RECORDS = 100000
 
 
 class Diverged(Exception):
@@ -404,12 +415,93 @@ def rehydrate_claude(rsync, match, staging, args, mode):
     return cwd, cmd, uuid, dest
 
 
+def uuid7():
+    """A time-ordered UUID like the ones Codex gives its sessions."""
+    raw = bytearray((time.time_ns() // 1000000).to_bytes(6, "big") + os.urandom(10))
+    raw[6] = 0x70 | (raw[6] & 0x0F)
+    raw[8] = 0x80 | (raw[8] & 0x3F)
+    return str(uuidlib.UUID(bytes=bytes(raw)))
+
+
+def has_compaction(transcript):
+    with open(transcript, "rb") as f:
+        return any(b'"type":"compacted"' in line[:400] for line in f)
+
+
+def trim_codex(transcript, old_id):
+    """Save the session from its last compaction on under a new id.
+
+    Codex rebuilds a resumed session from its latest compaction record and
+    the records after it, so the copy gives the model the same context in
+    a fraction of the size. The session header is kept with the new id.
+    """
+    with open(transcript, "rb") as f:
+        lines = f.readlines()
+    if lines and not lines[-1].endswith(b"\n"):
+        lines.pop()  # a record still being written
+    cut = None
+    for i, line in enumerate(lines):
+        if b'"type":"compacted"' in line[:400] and json.loads(line).get("type") == "compacted":
+            cut = i
+    if cut is None:
+        die("this Codex session was never compacted, so there is nothing to trim")
+    header = json.loads(lines[0])
+    if header.get("type") != "session_meta":
+        die("the transcript does not start with a Codex session header")
+    new_id = uuid7()
+    header["payload"]["id"] = new_id
+    if "session_id" in header["payload"]:
+        header["payload"]["session_id"] = new_id
+    header["payload"]["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    dest = os.path.join(CODEX_HOME, "sessions", time.strftime("%Y/%m/%d"),
+                        "rollout-%s-%s.jsonl" % (time.strftime("%Y-%m-%dT%H-%M-%S"), new_id))
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "xb") as f:
+        f.write(json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
+        for line in lines[cut:]:
+            f.write(line.replace(old_id.encode(), new_id.encode()))
+    # Name the copy after the original; otherwise Codex and T3 title it
+    # with its first user message, which after a compaction is often noise.
+    index = os.path.join(CODEX_HOME, "session_index.jsonl")
+    name = None
+    try:
+        with open(index, encoding="utf-8") as f:
+            for line in f:
+                if old_id in line:
+                    try:
+                        name = json.loads(line).get("thread_name") or name
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+    name = name or old_id[:8]
+    if not name.endswith(" (trimmed)"):
+        name += " (trimmed)"
+    with open(index, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": new_id, "thread_name": name,
+                            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime())}) + "\n")
+    say("trimmed copy %s: %d of %d records (%d MiB of %d MiB): %s"
+        % (new_id, len(lines) - cut + 1, len(lines), os.path.getsize(dest) // 1048576,
+           os.path.getsize(transcript) // 1048576, dest))
+    return new_id, dest
+
+
 def rehydrate_codex(rsync, match, staging, args, mode):
     transcript = fetch(rsync, match["path"], staging)
     rel = match["path"].split("/codex/sessions/", 1)[1]
     uuid = UUID.findall(os.path.basename(transcript))[-1]
     cwd = local_cwd(original_cwd(transcript, "codex"), args.cwd)
     dest = os.path.join(CODEX_HOME, "sessions", rel)
+    if args.trim:
+        # Trim from whichever copy holds more; the original is not placed.
+        source = transcript
+        if os.path.exists(dest):
+            if os.path.getsize(transcript) <= os.path.getsize(dest) and same_prefix(transcript, dest):
+                source = dest
+            elif not same_prefix(dest, transcript):
+                raise Diverged(dest)
+        new_id, copy = trim_codex(source, uuid)
+        return cwd, ["codex", "resume", new_id], new_id, copy
     status = place(transcript, dest)
     say("transcript %s: %s" % (status, dest))
     if mode == "fork" and match["dir"] != LOCAL_DIR and status == "restored":
@@ -603,19 +695,147 @@ def t3_import(cwd):
         subprocess.run([T3_CLI, "auth", "session", "revoke", issued["sessionId"]], capture_output=True)
 
 
-def open_in_t3(cwd, native_id, transcript, agent):
+# The fields of a transcript record that T3 parses; T3_ANY marks fields it
+# keeps whole.
+T3_ANY = "any"
+T3_BLOCK = {"type": None, "text": None}
+T3_FIELDS = dict.fromkeys(("type", "id", "parentId", "name", "timestamp", "cwd", "sessionId", "aiTitle",
+                           "customTitle", "isSidechain", "isMeta", "isCompactSummary"))
+T3_FIELDS["message"] = {"role": None, "model": None, "content": [T3_BLOCK]}
+T3_FIELDS["payload"] = dict.fromkeys(("id", "session_id", "type", "role", "message", "model", "cwd"))
+T3_FIELDS["payload"].update({"history_base": T3_ANY, "internal_chat_message_metadata_passthrough": T3_ANY,
+                             "content": [T3_BLOCK]})
+JSON_ESCAPED = re.compile(r'[\x00-\x1f"\\]')
+
+
+def t3_cost(value, fields):
+    """Approximate what T3 charges against its budget for one JSON value.
+
+    T3's streaming JSON parser charges 64 bytes per token plus two bytes per
+    character. A string is a start and end token plus one chunk per escape
+    and per run of up to 256 plain characters.
+    """
+    if isinstance(value, str):
+        cost = 128
+        for i, run in enumerate(JSON_ESCAPED.split(value)):
+            cost += (66 if i else 0) + 64 * -(-len(run) // 256) + 2 * len(run)
+        return cost
+    if isinstance(value, dict):
+        cost = 128
+        if fields is T3_ANY or isinstance(fields, dict):
+            for key, item in value.items():
+                sub = T3_ANY if fields is T3_ANY else fields.get(key, False)
+                if sub is not False:
+                    cost += 64 + 2 * len(key) + t3_cost(item, sub)
+        return cost
+    if isinstance(value, list):
+        if fields is T3_ANY or isinstance(fields, list):
+            sub = T3_ANY if fields is T3_ANY else fields[0]
+            return 128 + sum(t3_cost(item, sub) for item in value)
+        return 128
+    if isinstance(value, bool) or value is None:
+        return 64
+    return 192 + 2 * len(json.dumps(value))
+
+
+def codex_too_big_for_t3(transcript):
+    """Return why T3 cannot import this Codex transcript, or None.
+
+    This repeats T3's accounting for the records it keeps (session and turn
+    metadata, user and assistant messages) and refuses only when the result
+    is clearly over the budget. A session near the limit is left to T3, and
+    a failure there is reported from T3's log.
+    """
+    markers = (b'"type":"message"', b'"type":"user_message"', b'"cwd":',
+               b'"type":"session_meta"', b'"type":"turn_context"')
+    cost = records = 0
+    with open(transcript, "rb") as f:
+        for line in f:
+            if not any(m in line for m in markers):
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            kind = entry.get("type")
+            if not (entry.get("cwd") or payload.get("cwd") or kind in ("session_meta", "turn_context")
+                    or (kind == "event_msg" and payload.get("type") == "user_message")
+                    or (kind == "response_item" and payload.get("type") == "message"
+                        and payload.get("role") in ("user", "assistant"))):
+                continue
+            records += 1
+            cost += t3_cost(entry, T3_FIELDS)
+    if cost > T3_HISTORY_BUDGET * 5 // 4:
+        return ("its messages need about %d MiB and T3 keeps at most %d MiB of an imported Codex session"
+                % (cost // 1048576, T3_HISTORY_BUDGET // 1048576))
+    if records > T3_MAX_RECORDS:
+        return "it has %d messages and T3 imports at most %d from one session" % (records, T3_MAX_RECORDS)
+    return None
+
+
+def t3_import_failure(transcript, since_ns):
+    """Find T3's own reason for not importing a transcript in its server log."""
+    logs = os.path.join(T3_HOME, "userdata", "logs")
+    needle = json.dumps(transcript)[1:-1]
+    reason = None
+    for name in ("server.trace.ndjson.1", "server.trace.ndjson"):
+        try:
+            f = open(os.path.join(logs, name), encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with f:
+            for line in f:
+                if "Could not read imported transcript" not in line or needle not in line:
+                    continue
+                try:
+                    span = json.loads(line)
+                    if int(span.get("endTimeUnixNano", 0)) < since_ns:
+                        continue
+                    for event in span.get("events", []):
+                        detail = json.loads(event["name"])[1]
+                        if detail.get("filePath") != transcript:
+                            continue
+                        cause = detail.get("cause") or {}
+                        while isinstance(cause.get("cause"), dict):
+                            cause = cause["cause"]
+                        reason = cause.get("message") or cause.get("_tag") or reason
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                    continue
+    return reason
+
+
+def open_in_t3(cwd, native_id, transcript, agent, trimmed=False):
+    resume = "cd %s && %s" % (shlex.quote(cwd), ("claude --resume " if agent == "claude" else "codex resume ") + native_id)
     existing = t3_thread(native_id)
     if existing:
         say("already a T3 thread: %s (%s)" % (existing[1], existing[0]))
         return
+    if agent == "codex":
+        too_big = codex_too_big_for_t3(transcript)
+        if too_big and not trimmed:
+            say("T3 cannot import session %s whole: %s." % (native_id, too_big))
+            if not has_compaction(transcript):
+                die("The session was never compacted, so it cannot be trimmed either. Nothing was imported.\n"
+                    "The session is restored here; to resume it in a terminal: %s" % resume)
+            say("importing a trimmed copy that starts at the last compaction instead"
+                " (the original is unchanged: %s)" % resume)
+            native_id, transcript = trim_codex(transcript, native_id)
+            resume = "cd %s && codex resume %s" % (shlex.quote(cwd), native_id)
+            too_big = codex_too_big_for_t3(transcript)
+        if too_big:
+            die("T3 cannot import session %s: %s. Nothing was imported.\n"
+                "To resume it in a terminal: %s" % (native_id, too_big, resume))
     # T3 only imports transcripts changed in the last 30 days, and the
     # restore keeps the archived modification time.
     os.utime(transcript, None)
+    started = time.time_ns()
     try:
         project, result = t3_import(cwd)
     except (T3Error, OSError, ValueError) as err:
-        die("%s\nThe session is restored here; to resume it in a terminal: cd %s && %s"
-            % (err, shlex.quote(cwd), ("claude --resume " if agent == "claude" else "codex resume ") + native_id))
+        die("%s\nThe session is restored here; to resume it in a terminal: %s" % (err, resume))
     say("T3 project %s: imported %d, skipped %d"
         % (project["path"], result.get("importedCount", 0), result.get("skippedCount", 0)))
     if result.get("importedCount", 0) > 1:
@@ -624,8 +844,19 @@ def open_in_t3(cwd, native_id, transcript, agent):
     if thread:
         say("open it in T3: %s (%s)" % (thread[1], thread[0]))
     else:
-        die("T3 did not import session %s. T3 skips sessions whose directory is outside the project"
-            " and sessions it cannot parse." % native_id)
+        reason = None
+        for _ in range(5):
+            # T3 writes its trace log in batches.
+            reason = t3_import_failure(os.path.realpath(transcript), started)
+            if reason:
+                break
+            time.sleep(0.5)
+        if reason:
+            why = "T3 could not read it: %s" % reason
+        else:
+            why = ("T3 logged no reason. It skips sessions whose directory is outside the project"
+                   " and sessions with no model reply")
+        die("T3 did not import session %s. %s.\nTo resume it in a terminal: %s" % (native_id, why, resume))
 
 
 def main():
@@ -638,6 +869,8 @@ def main():
     parser.add_argument("--at", type=int, metavar="ORDINAL", help="branch at this AgentsView message ordinal (Claude only)")
     parser.add_argument("--from", dest="source", help="archive folder to use when several machines have the id")
     parser.add_argument("--print", action="store_true", help="restore, then print the resume command instead of running it")
+    parser.add_argument("--trim", action="store_true",
+                        help="Codex only: resume a new session holding only the history since the last compaction")
     parser.add_argument("--t3", action="store_true", help="restore, then import the session into the running T3 Code app")
     args = parser.parse_args()
     if args.t3 and args.print:
@@ -686,10 +919,17 @@ def main():
         if match["dir"] != LOCAL_DIR:
             say("this session came from another machine (%s), not this one (%s)." % (match["dir"], LOCAL_DIR))
         mode = "fork"
+    elif args.trim:
+        if match["agent"] != "codex":
+            die("--trim works for Codex sessions only")
+        if args.in_place:
+            die("--trim always starts a new session; drop --in-place")
+        mode = "fork"
     else:
         mode = choose_mode(args, match)
-    if args.t3 and mode == "fork" and match["agent"] == "codex":
-        die("--t3 cannot fork a Codex session; T3 resumes it under its own id. Add --in-place to accept that.")
+    if args.t3 and mode == "fork" and match["agent"] == "codex" and not args.trim:
+        die("--t3 cannot fork a Codex session; T3 resumes it under its own id."
+            " Add --in-place to accept that, or --trim for a new, shorter copy.")
     rsync = find_rsync()
     cache = os.path.join(HOME, ".cache/agentsview-rehydrate")
     os.makedirs(cache, exist_ok=True)
@@ -703,7 +943,7 @@ def main():
         shutil.rmtree(staging, ignore_errors=True)
 
     if args.t3:
-        open_in_t3(cwd, native_id, transcript, match["agent"])
+        open_in_t3(cwd, native_id, transcript, match["agent"], trimmed=args.trim)
         return
 
     printable = "cd %s && %s" % (shlex.quote(cwd), " ".join(shlex.quote(c) for c in cmd))
