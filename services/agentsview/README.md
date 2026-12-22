@@ -14,10 +14,14 @@ under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
 - nginx permits LAN and tailnet clients; the existing Authelia rule applies
   (LAN bypass, two-factor elsewhere). AgentsView independently requires its
   bearer token for every `/api/` request.
-- nginx connects to NAS management IP `192.168.7.211:18080`. A NAS
-  `INPUT` rule drops traffic to that published port unless the source is the
-  beelink proxy at `192.168.7.198`; a `DOCKER-USER` rule covers forwarded
-  packets. The former NAS loopback publication was removed after HTTPS
+- nginx sends browser traffic to Proxmox LXC 104 at `192.168.7.58:8080`.
+  The [LXC runbook](../../infrastructure/agentsview/README.md) covers the live
+  backend and the procedure for switching back to Synology.
+- The Synology backend listens on `192.168.7.211:18080`. A NAS
+  `mangle PREROUTING` rule drops incoming traffic to that published port
+  before Docker processes it unless the source is the beelink proxy at
+  `192.168.7.198`. A `DOCKER-USER` rule also covers forwarded packets.
+  The former NAS loopback publication was removed after HTTPS
   validation. The handoff's Mac LaunchAgent was absent on this workstation;
   no loaded tunnel needed removal.
 - The site is rooted at `/`; nginx forwards Host and HTTPS scheme, disables
@@ -26,21 +30,44 @@ under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
 
 ## Managed files and convergence
 
-- `services/agentsview/files/compose.yaml` preserves the pinned `0.46.1`
-  image (0.47.0 needs AVX, which the NAS Celeron J4125 lacks; it exits
-  with SIGILL), `1026:100` runtime user, 4 GiB memory limit, 6 GiB memory plus swap,
-  `cpu_shares: 256`, restart policy, and existing relative mounts.
+- `services/agentsview/files/compose.yaml` pins the NAS pilot to `0.46.1`
+  and preserves its `1026:100` runtime user, 4 GiB memory limit, 6 GiB memory
+  plus swap, `cpu_shares: 256`, restart policy, and existing relative mounts.
+- On the NAS Celeron J4125, `0.47.0` exited with SIGILL during `--version`.
+  The published `0.48.0` Linux AMD64 image passed startup, SQLite migration,
+  full-text search, and semantic search with synthetic data on that CPU.
+  Before changing the production pin, verify a restore of the real archive
+  on an isolated writable copy and check the NAS proxy paths. See
+  `homelab-infra-dvj` and `homelab-infra-p3f`.
+- `files/agentsview-entrypoint.sh` holds an exclusive container-owner lock
+  and preserves a leftover `daemon.1.json` as `daemon.1.json.previous` before
+  starting the server as PID 1. This works around 0.46.1 treating an old
+  container's PID 1 as a live, unreachable database owner after an abrupt exit.
+  Only use it for this single-container archive; do not add `init: true` or
+  run it through `docker exec`. It leaves all database files and SQLite locks
+  alone. Do not delete `container-owner.lock` while the container is running.
+- Compose checks the daemon's responding status, not just its process state.
+  Initial archive sync has a 15-minute grace period. CI waits for `healthy`;
+  Docker marks an unresponsive process unhealthy but does not restart it
+  solely because of the health status.
+- The NAS `agentsview-docker-events.service` records startup, shutdown, exit,
+  signal, OOM and health transitions for the pilot in root-only
+  `/var/log/agentsview/events.jsonl`. It keeps the current and previous 1 MiB
+  files and reconnects when Docker returns after maintenance. Reconnect can
+  only replay events still held by Docker. The `agentsview-events` Ansible tag
+  installs the collector independently of the app. Alert delivery remains a
+  follow-up.
 - `services/agentsview/tasks/main.yml` checks that the pilot and ownership
   exist before copying Compose and setting `public_url` and
   `sync_idle_after = "0"` in the existing `data/config.toml`. It never
   writes the token. Upload sources and semantic search are separate
   Ansible-managed blocks in the same file.
 - `services/agentsview/files/agentsview-proxy-firewall.sh` installs the NAS
-  Docker forwarding restriction and is also installed as a Synology boot hook.
-  Its effect after a full NAS reboot still needs a maintenance-window check;
-  the current live INPUT and DOCKER-USER rules were verified directly.
+  port restriction and runs as a Synology boot hook. The systemd timer
+  checks it every minute and restores missing rules after firewall changes.
+  The boot path still needs a full NAS reboot check in a maintenance window.
 - `services/authelia-proxy/files/nginx/conf.d/agentsview.cusack-ruth.name.conf`
-  is the new site in the existing proxy.
+  defines the browser route to LXC 104.
 - `services/pihole/vars/main.yml` lists the internal CNAME. The normal
   `services/pihole/main.yml` playbook renders a Pi-hole FTL v6.8 template and
   compares parsed TOML values before replacing live configuration. The
@@ -68,7 +95,15 @@ pilot has `startup_pending=false`, `archive_stale=false`, and no import
 failures. The search example is
 `/api/v1/search/content?pattern=docker&mode=fts&limit=10`.
 
-On 2026-10-31, both Pi-hole nodes and this Mac resolved the CNAME; IPv4 and
+After a NAS reboot, check that the firewall timer is enabled and active and
+that the scoped `mangle PREROUTING` and `DOCKER-USER` rules are present. Check
+`http://192.168.7.211:18080/api/ping` from beelink for HTTP 401 without a
+token and from another LAN client for a TCP timeout. Allow the Synology app
+to finish its initial sync before checking HTTP readiness. Check the browser
+URL separately to verify the active LXC route.
+
+On 2026-10-31, while the browser route used the Synology backend, both
+Pi-hole nodes and this Mac resolved the CNAME. IPv4 and
 IPv6 HTTPS validated the wildcard certificate. The HTML and a JavaScript
 asset returned 200, `/api/ping` returned 401 without and 200 with a token,
 and authenticated sync, sessions, transcript messages, full-text search, and
@@ -216,6 +251,7 @@ agentsview-rehydrate <id> --cwd ~/src/x # original directory missing here
 agentsview-rehydrate <id> --at 234      # branch at AgentsView message 234
 agentsview-rehydrate "<a message's Resume command>"  # same, pasted
 agentsview-rehydrate "https://agentsview.cusack-ruth.name/...?msg=234"
+agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
 ```
 
 - It restores from the raw files, not from AgentsView's database, so the
@@ -251,13 +287,7 @@ agentsview-rehydrate "https://agentsview.cusack-ruth.name/...?msg=234"
   uncompacted context. At a user message the cut falls just before it and
   the prompt is sent again; at an assistant message the cut falls at the
   end of that turn. The branch is a new session on this machine, so it
-agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
   uploads like any other.
-- What a resume cannot bring back: the machine state the session ran
-  against (working tree, git state, MCP servers, permissions), Codex
-  `generated_images/`, and tool-result paths that point into another
-  machine's home directory.
-
 - `--t3` imports the restored session into the running T3 Code app
   instead of starting `claude` or `codex`. It works with `--at`.
   - It runs the same import as T3's welcome screen, for the T3 project
@@ -277,6 +307,23 @@ agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
     from another machine needs `--in-place`.
   - T3 skips a Claude session without a real model reply, so a branch
     before the first reply stops with an error and leaves nothing behind.
+  - T3 keeps every message of an imported Codex session and gives up past
+    32 MiB of them (Claude sessions are cut to the last 200 messages).
+    Before importing, the script estimates that cost and stops when a
+    Codex session is clearly over it, and then imports a trimmed copy
+    instead (see `--trim`). When T3 still skips a session, the script
+    prints the reason from T3's server log.
+  - `--trim` makes a short copy of a long Codex session. It writes
+    a new Codex session, named after the original with " (trimmed)", that
+    holds the session header, the last compaction and everything after it.
+    Codex resumes from the last compaction anyway, so the model gets the
+    same context; only the older history shown in T3 is left out. The
+    original is not changed. `--trim` also works without `--t3`.
   - The folder must already be a T3 project. It finds the new thread by
     reading T3's state database read-only.
   - It works only on machines with T3 Code installed and running.
+- What a resume cannot bring back: the machine state the session ran
+  against (working tree, git state, MCP servers, permissions), Codex
+  `generated_images/`, and tool-result paths that point into another
+  machine's home directory.
+

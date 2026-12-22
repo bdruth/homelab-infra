@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+[Unit]
+Description=AgentsView staging archive
+Requires=nftables.service
+After=network-online.target nftables.service
+Wants=network-online.target
+RequiresMountsFor=/data /sources
+ConditionPathExists=/data/.pilot-ready
+
+[Service]
+User=agentsview
+Group=agentsview
+Environment=HOME=/data
+Environment=AGENTSVIEW_DATA_DIR=/data
+Environment=AGENTSVIEW_MODE=serve
+Environment=AGENTSVIEW_HOST=0.0.0.0
+Environment=AGENTSVIEW_REQUIRE_AUTH=true
+Environment=AGENTSVIEW_AUTH_TOKEN_FILE=/etc/agentsview/token
+Environment=AGENTSVIEW_NO_BROWSER=true
+Environment=AGENTSVIEW_TELEMETRY_ENABLED=0
+ExecStart=/opt/agentsview/{{ agentsview_pilot_version }}/agentsview serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/data
+
+[Install]
+WantedBy=multi-user.target
