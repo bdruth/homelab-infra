@@ -34,8 +34,14 @@
   tags: [watchtower-test]
 
 - name: Check Watchtower configuration
-  ansible.builtin.shell: >
-    sudo docker inspect watchtower | grep -A 10 -i env
+  ansible.builtin.command:
+    argv:
+      - sudo
+      - docker
+      - inspect
+      - --format
+      - '{% raw %}{{len .Config.Env}}{% endraw %}'
+      - watchtower
   register: watchtower_config_result
   changed_when: false
   ignore_errors: true
@@ -45,8 +51,14 @@
   tags: [watchtower-test]
 
 - name: Check for excluded containers in command
-  ansible.builtin.shell: >
-    sudo docker inspect watchtower | grep -i "exclude"
+  ansible.builtin.command:
+    argv:
+      - sudo
+      - docker
+      - inspect
+      - --format
+      - '{% raw %}{{range .Config.Cmd}}{{if eq . "--disable-containers"}}configured{{end}}{{end}}{% endraw %}'
+      - watchtower
   register: watchtower_exclude_result
   changed_when: false
   ignore_errors: true
@@ -66,7 +78,10 @@
 
 - name: Display excluded containers status
   ansible.builtin.debug:
-    msg: "Watchtower container exclusions: {{ 'Configured' if watchtower_exclude_result.rc == 0 else 'Not configured or not found' }}"
+    msg: >-
+      Watchtower container exclusions:
+      {{ 'Configured' if watchtower_exclude_result.rc == 0 and watchtower_exclude_result.stdout == 'configured'
+      else 'Not configured or not found' }}
   when:
     - install_watchtower | bool
     - watchtower_exclude_containers | default([]) | length > 0
@@ -104,6 +119,7 @@
 - name: Test user-space watchtower instances
   ansible.builtin.include_tasks: test-user-watchtower.yml
   loop: "{{ watchtower_user_instances | default([]) }}"
+  no_log: true
   when:
     - install_watchtower_user | bool
     - watchtower_user_instances | default([]) | length > 0

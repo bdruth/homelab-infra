@@ -22,10 +22,16 @@
   tags: [user-watchtower-test]
 
 - name: "Check user watchtower configuration for {{ item.username }}"
-  ansible.builtin.shell: |
-    export XDG_RUNTIME_DIR=/run/user/{{ item.uid }}
-    export DOCKER_HOST=unix:///run/user/{{ item.uid }}/podman/podman.sock
-    docker inspect watchtower-{{ item.username }} | grep -A 10 -i env
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - '{% raw %}{{len .Config.Env}}{% endraw %}'
+      - "watchtower-{{ item.username }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ item.uid }}"
+    DOCKER_HOST: "unix:///run/user/{{ item.uid }}/podman/podman.sock"
   register: user_watchtower_config_result
   changed_when: false
   ignore_errors: true

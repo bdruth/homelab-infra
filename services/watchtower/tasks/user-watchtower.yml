@@ -38,7 +38,7 @@
     dest: "{{ item.install_dir | default('/home/' + item.username + '/.local/share/watchtower') }}/docker-compose.yml"
     owner: "{{ item.username }}"
     group: "{{ item.username }}"
-    mode: "0644"
+    mode: "0600"
   vars:
     is_user: true
     username: "{{ item.username }}"
@@ -54,6 +54,7 @@
     notifications_enabled: "{{ item.notifications_enabled | default(false) }}"
     pushover_app_token: "{{ item.pushover_app_token | default('') }}"
     pushover_user_key: "{{ item.pushover_user_key | default('') }}"
+  no_log: true
   register: user_watchtower_config_updated
 
 - name: "Create user watchtower service file for {{ item.username }}"

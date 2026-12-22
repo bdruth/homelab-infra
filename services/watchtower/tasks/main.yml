@@ -28,7 +28,8 @@
     dest: "{{ watchtower_install_dir }}/docker-compose.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
+  no_log: true
   register: watchtower_config_updated
   when: install_watchtower | bool
 
@@ -70,6 +71,7 @@
 - name: Setup user-space watchtower instances
   ansible.builtin.include_tasks: user-watchtower.yml
   loop: "{{ watchtower_user_instances }}"
+  no_log: true
   when:
     - install_watchtower_user | bool
     - watchtower_user_instances | length > 0

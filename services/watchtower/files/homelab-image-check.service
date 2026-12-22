@@ -1,0 +1,11 @@
+[Unit]
+Description=Check approved public container image tags
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/homelab-image-check.py /etc/homelab-image-check.json
+TimeoutStartSec=4min
+NoNewPrivileges=true
+UMask=0077

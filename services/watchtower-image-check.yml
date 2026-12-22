@@ -1,0 +1,76 @@
+---
+- name: Schedule read-only image checks for approved public tags
+  hosts: container_hosts
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Configure approved image checks
+      when: watchtower_public_image_checks | default({}) | length > 0
+      block:
+        - name: Create libexec directory
+          ansible.builtin.file:
+            path: /usr/local/libexec
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Install image checker, service and timer
+          ansible.builtin.copy:
+            src: "watchtower/files/{{ item.src }}"
+            dest: "{{ item.dest }}"
+            owner: root
+            group: root
+            mode: "{{ item.mode }}"
+          loop:
+            - src: check-images.py
+              dest: /usr/local/libexec/homelab-image-check.py
+              mode: "0644"
+            - src: homelab-image-check.service
+              dest: /etc/systemd/system/homelab-image-check.service
+              mode: "0644"
+            - src: homelab-image-check.timer
+              dest: /etc/systemd/system/homelab-image-check.timer
+              mode: "0644"
+
+        - name: Write the approved tag list
+          ansible.builtin.copy:
+            content: "{{ watchtower_public_image_checks | to_nice_json }}\n"
+            dest: /etc/homelab-image-check.json
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Enable scheduled image checks
+          ansible.builtin.systemd_service:
+            name: homelab-image-check.timer
+            daemon_reload: true
+            enabled: true
+            state: started
+
+    - name: Check for an installed timer on hosts without approved tags
+      ansible.builtin.stat:
+        path: /etc/systemd/system/homelab-image-check.timer
+        follow: false
+      register: image_check_timer
+      when: watchtower_public_image_checks | default({}) | length == 0
+
+    - name: Retire scheduled checks when their last approved tag is removed
+      when:
+        - watchtower_public_image_checks | default({}) | length == 0
+        - image_check_timer.stat.exists
+      block:
+        - name: Disable the existing image check timer
+          ansible.builtin.systemd_service:
+            name: homelab-image-check.timer
+            enabled: false
+            state: stopped
+
+        - name: Revoke the previous tag list from future manual starts
+          ansible.builtin.copy:
+            content: "{}\n"
+            dest: /etc/homelab-image-check.json
+            owner: root
+            group: root
+            mode: "0644"

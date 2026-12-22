@@ -7,30 +7,6 @@
   {% set socket_path = '/var/run/docker.sock:/var/run/docker.sock' %}
 {% endif %}
 
-{% if ansible_facts['default_ipv6'] | default({}) %}
-networks:
-  net:
-    driver: bridge
-    enable_ipv6: true
-{% endif %}
-
-services:
-  {{ container_name }}:
-    image: ghcr.io/nicholas-fedor/watchtower:{{ version | default(watchtower_version) | default('latest') }}
-    container_name: {{ container_name }}
-    volumes:
-      - {{ socket_path }}
-    restart: always
-{% if ansible_facts['default_ipv6'] | default({}) %}
-    networks:
-      - net
-{% endif %}
-    command: >-
-      --disable-memory-swappiness
-      {%- if exclude_containers | default(watchtower_exclude_containers) | default([]) | length > 0 %}
-      --disable-containers {% for container in exclude_containers | default(watchtower_exclude_containers) | default([]) %}{{ container }}{% if not loop.last %},{% endif %}{% endfor %}
-      {%- endif %}
-    environment:
 {%- set env_vars = [] -%}
 {%- if debug | default(watchtower_debug) | default(false) | bool -%}
   {%- set env_vars = env_vars + ['WATCHTOWER_DEBUG=true'] -%}
@@ -44,11 +20,14 @@ services:
 {%- if rolling_restart | default(watchtower_rolling_restart) | default(true) | bool -%}
   {%- set env_vars = env_vars + ['WATCHTOWER_ROLLING_RESTART=true'] -%}
 {%- endif -%}
-{%- if schedule | default(watchtower_schedule) | default('0 0 4 * * *') -%}
-  {%- set env_vars = env_vars + ['WATCHTOWER_SCHEDULE=' + (schedule | default(watchtower_schedule) | default('0 0 4 * * *'))] -%}
+{%- set cron_schedule = schedule | default(watchtower_schedule) | default('0 0 4 * * *') -%}
+{%- set interval = poll_interval | default(watchtower_poll_interval) | default('') -%}
+{%- if cron_schedule -%}
+  {%- set env_vars = env_vars + ['WATCHTOWER_SCHEDULE=' + cron_schedule] -%}
+{%- elif interval -%}
+  {%- set env_vars = env_vars + ['WATCHTOWER_POLL_INTERVAL=' + (interval | string)] -%}
 {%- endif -%}
-{%- if poll_interval | default(watchtower_poll_interval) | default('') -%}
-  {%- set env_vars = env_vars + ['WATCHTOWER_POLL_INTERVAL=' + (poll_interval | default(watchtower_poll_interval))] -%}
+{%- if interval -%}
   {%- set env_vars = env_vars + ['WATCHTOWER_TIMEOUT=' + (timeout | default(watchtower_timeout) | default('10s'))] -%}
 {%- endif -%}
 
@@ -67,6 +46,30 @@ services:
   ] -%}
 {%- endif %}
 
-{% for var in env_vars %}
-      - {{ var }}
-{% endfor %}
+
+{% if ansible_facts['default_ipv6'] | default({}) %}
+networks:
+  net:
+    driver: bridge
+    enable_ipv6: true
+{% endif %}
+
+services:
+  {{ container_name }}:
+    image: ghcr.io/nicholas-fedor/watchtower:{{ version | default(watchtower_version) | default('latest') }}
+    container_name: {{ container_name }}
+    volumes:
+      - {{ socket_path }}
+    restart: always
+{% if ansible_facts['default_ipv6'] | default({}) %}
+    networks:
+      - net
+{% endif %}
+    command:
+      - --disable-memory-swappiness
+{% set excluded = exclude_containers | default(watchtower_exclude_containers) | default([]) %}
+{% if excluded %}
+      - --disable-containers
+      - {{ excluded | join(',') | to_json }}
+{% endif %}
+    environment: {{ env_vars | to_json }}
