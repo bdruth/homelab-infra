@@ -8,41 +8,50 @@ repos:
         language: system
         files: '\.tf$'
         pass_filenames: true
-  - repo: https://github.com/oxsecurity/megalinter
-    rev: v8.8.0 # Git tag specifying the hook, not mega-linter-runner, version
-    hooks:
-      - id: megalinter-incremental # Faster, less thorough
+      - id: megalinter-incremental
+        name: MegaLinter (changed files)
+        entry: mega-linter-runner
+        language: node
+        language_version: 24.23.0
+        additional_dependencies: [mega-linter-runner@10.2.0]
+        require_serial: true
         args:
-          - mega-linter-runner
           - --containername
           - "megalinter-incremental"
           - --remove-container
           - --fix
           - --env
-          - "'APPLY_FIXES=all'"
+          - CLEAR_REPORT_FOLDER=true
           - --env
-          - "'CLEAR_REPORT_FOLDER=true'"
-          - --env
-          - "'LOG_LEVEL=warning'"
+          - LOG_LEVEL=warning
           - --filesonly
+          - --platform
+          - linux/amd64
           - -d
-          - synology1:5050/megalinter-terraform:v8-git-crypt
+          - &megalinter_image >-
+            synology1:5050/megalinter-terraform@sha256:d21dbc42d1cb19bb42a1a101f7cb70e359280f8bc9fcf2408baae9a2fc3eaff2
         stages:
           - pre-commit
-      - id: megalinter-full # Slower, more thorough
+      - id: megalinter-full
+        name: MegaLinter (full repository)
+        entry: mega-linter-runner
+        language: node
+        language_version: 24.23.0
+        additional_dependencies: [mega-linter-runner@10.2.0]
+        require_serial: true
+        pass_filenames: false
         args:
-          - mega-linter-runner
           - --containername
           - "megalinter-full"
           - --remove-container
           - --fix
           - --env
-          - "'APPLY_FIXES=all'"
+          - CLEAR_REPORT_FOLDER=true
           - --env
-          - "'CLEAR_REPORT_FOLDER=true'"
-          - --env
-          - "'LOG_LEVEL=warning'"
+          - LOG_LEVEL=warning
+          - --platform
+          - linux/amd64
           - -d
-          - synology1.local:5050/megalinter-terraform:v8-git-crypt
+          - *megalinter_image
         stages:
           - pre-push

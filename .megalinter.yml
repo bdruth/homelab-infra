@@ -7,6 +7,10 @@ ENABLE_LINTERS:
   - BASH_SHELLCHECK
   - ANSIBLE_ANSIBLE_LINT
 
+# Use the repository config to exclude downloaded collections in .ansible/.
+ANSIBLE_ANSIBLE_LINT_CONFIG_FILE: .ansible-lint.yml
+ANSIBLE_ANSIBLE_LINT_TIMEOUT_SECONDS: 900
+
 # Skip tool-managed files we don't author
 # files/protected holds encrypted byte copies of live host files; lint the source, not the snapshot
 FILTER_REGEX_EXCLUDE: '(\.serena/|/files/protected/)'
