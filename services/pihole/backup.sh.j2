@@ -156,7 +156,8 @@ cd "$TMP_DIR"
 /usr/bin/pihole-FTL --teleporter
 shopt -s nullglob
 archives=(pi-hole*.zip)
-if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} ]]; then
+# Raw block: Jinja would read the array-length expansion as a comment opener.
+if [[ {% raw %}${#archives[@]}{% endraw %} -ne 1 || ! -f ${archives[0]} ]]; then
   echo "Expected exactly one local Teleporter ZIP" >&2
   exit 1
 fi
