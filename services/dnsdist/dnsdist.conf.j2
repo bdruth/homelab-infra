@@ -12,8 +12,10 @@
 -- read it as an index into the full array -- selecting a down backend
 -- precisely when the fallback tier was needed.
 setServerPolicy(orderedWrandUntag)
+{# Probe Pi-hole over TCP so a stopped backend is removed before more client
+   queries are assigned to it. #}
 {% for addr in dns_ip_addrs %}
-newServer({address="{{ addr }}", name="dns{{ loop.index }}", order=1, mustResolve=true, tcpRecvTimeout=10, tcpSendTimeout=10, retries=5, useClientSubnet=true, healthCheckMode="lazy"})
+newServer({address="{{ addr }}", name="dns{{ loop.index }}", order=1, mustResolve=true, tcpRecvTimeout=10, tcpSendTimeout=10, retries=5, useClientSubnet=true, healthCheckMode="auto", checkInterval=2, checkTCP=true})
 {% endfor %}
 {% for server in static_dns_ip_addrs %}
 newServer({address="{{ server.address }}", name="{{ server.name }}", order={{ server.order }}, useClientSubnet={{ 'true' if server.use_client_subnet | default(false) else 'false' }}, healthCheckMode="lazy", lazyHealthCheckMode='TimeoutOnly'{% if server.tls | default(false) %}, tls="openssl", subjectName="{{ server.subject_name }}", validateCertificates=true{% endif %}})

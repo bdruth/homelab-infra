@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule the dnsdist forwarding heartbeat for Graylog
+
+[Timer]
+# Use elapsed time so a boot-time clock correction cannot postpone heartbeats.
+OnActiveSec=90s
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target

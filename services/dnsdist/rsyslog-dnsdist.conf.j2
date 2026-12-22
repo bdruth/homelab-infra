@@ -1,0 +1,18 @@
+{% if dnsdist_graylog_tcp_forwarding | default(false) | bool %}
+# Queue dnsdist logs locally while Graylog is unavailable.
+if $syslogtag startswith "dnsdist" then {
+    action(type="omfwd"
+           target="{{ remote_syslog_server }}"
+           port="{{ remote_syslog_server_port }}"
+           protocol="tcp"
+           rebindInterval="16"
+           action.resumeRetryCount="-1"
+           queue.type="LinkedList"
+           queue.filename="dnsdist-graylog"
+           queue.maxDiskSpace="64m"
+           queue.saveOnShutdown="on")
+}
+{% else %}
+# Refresh the DNS destination periodically even when UDP sends succeed.
+:syslogtag, startswith, "dnsdist" action(type="omfwd" target="{{ remote_syslog_server }}" port="{{ remote_syslog_server_port }}" protocol="udp" rebindInterval="16")
+{% endif %}

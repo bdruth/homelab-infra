@@ -1,0 +1,10 @@
+[Unit]
+Description=Write a local dnsdist forwarding heartbeat for Graylog
+Requisite=rsyslog.service
+After=rsyslog.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger --socket-errors=on -p daemon.notice -t dnsdist-heartbeat -- homelab-dnsdist-graylog-heartbeat-v1
+NoNewPrivileges=yes
+TimeoutStartSec=10s
