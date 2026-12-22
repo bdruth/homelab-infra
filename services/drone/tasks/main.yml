@@ -5,6 +5,7 @@
   ansible.builtin.command: "docker compose version"
   register: docker_compose_check
   changed_when: false
+  check_mode: false
   ignore_errors: true
   when: install_drone | bool
 
@@ -29,15 +30,65 @@
     mode: "0755"
   when: install_drone | bool
 
+- name: Compare the effective Drone Compose configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_facts['python']['executable'] }}"
+      - -c
+      - |
+        import json
+        from pathlib import Path
+        import subprocess
+        import sys
+
+        live = Path(sys.argv[1])
+        if not live.exists():
+            sys.exit(1)
+        if not live.is_file():
+            sys.exit(2)
+
+        def render(source, contents=None):
+            return json.loads(subprocess.check_output(
+                ["docker", "compose", "--project-directory", str(live.parent),
+                 "-f", source, "config", "--format", "json"],
+                input=contents, text=True, cwd=live.parent, stderr=subprocess.PIPE,
+            ))
+
+        try:
+            current = render(str(live))
+            desired = render("-", sys.stdin.read())
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            sys.exit(2)
+        sys.exit(int(current != desired))
+      - "{{ drone_install_dir }}/docker-compose.yml"
+    stdin: "{{ lookup('ansible.builtin.template', 'drone-docker-compose.yml.j2') }}"
+  register: drone_compose_comparison
+  check_mode: false
+  changed_when: false
+  failed_when: drone_compose_comparison.rc not in [0, 1]
+  no_log: true
+  when: install_drone | bool
+
+- name: Keep the existing Drone Compose file private
+  ansible.builtin.file:
+    path: "{{ drone_install_dir }}/docker-compose.yml"
+    state: file
+    owner: root
+    group: root
+    mode: "0600"
+  when: install_drone | bool and drone_compose_comparison.rc == 0
+
 - name: Create Drone docker-compose.yml file
   ansible.builtin.template:
     src: drone-docker-compose.yml.j2
     dest: "{{ drone_install_dir }}/docker-compose.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
+  diff: false
+  no_log: true
   register: drone_config_updated
-  when: install_drone | bool
+  when: install_drone | bool and drone_compose_comparison.rc == 1
 
 - name: Create drone service file
   ansible.builtin.template:
@@ -71,4 +122,4 @@
   retries: 15
   delay: 4
   until: drone_containers.rc == 0
-  when: install_drone | bool
+  when: install_drone | bool and not ansible_check_mode

@@ -35,6 +35,8 @@
     owner: "{{ ansible_user }}"
     group: "{{ ansible_user }}"
     mode: "0600"
+  diff: false
+  no_log: true
   register: runner_config_updated
   when: install_drone_runner_exec | bool
 
