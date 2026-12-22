@@ -126,7 +126,8 @@
     port: 3000
     host: "{{ ansible_default_ipv4.address }}"
     delay: 5
-    timeout: 60
+    # Existing SQLite databases can take several minutes to migrate on startup.
+    timeout: 600
   when: install_wakapi | bool
 
 - name: Clean up downloaded archive
