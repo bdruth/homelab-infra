@@ -68,11 +68,37 @@
   diff: false
   register: compose_template
 
-# Only re-run `compose up -d` when the rendered compose file actually changed,
-# otherwise the container gets recreated on every CI run. That matters here
-# because gitea-act-runner is itself the CI runner: recreating the container
-# kills the in-flight job and the workflow reports failure even though the
-# deployment succeeded.
+- name: Read the desired Actions runner Compose hash
+  become: true
+  ansible.builtin.command: docker compose config --hash=gitea-act-runner
+  args:
+    chdir: "{{ gitea_act_runner_dir }}/docker-compose"
+  register: gitea_act_runner_desired_hash
+  check_mode: false
+  changed_when: false
+  when: not (ansible_check_mode and compose_template is changed)
+
+- name: Check for a running Actions runner with the desired Compose hash
+  become: true
+  ansible.builtin.command:
+    argv:
+      - docker
+      - ps
+      - --filter
+      - name=^gitea-act-runner$
+      - --filter
+      - "label=com.docker.compose.config-hash={{ gitea_act_runner_desired_hash.stdout.split()[1] }}"
+      - --format
+      - "{{ gitea_act_runner_name_format }}"
+  vars:
+    gitea_act_runner_name_format: "{% raw %}{{.Names}}{% endraw %}"
+  register: gitea_act_runner_current
+  check_mode: false
+  changed_when: ansible_check_mode and not gitea_act_runner_current.stdout
+  when: not (ansible_check_mode and compose_template is changed)
+
+# Check the running configuration as well as the rendered files so a staged Compose
+# change or interrupted deployment can converge on the next maintenance run.
 - name: Start Gitea Act Runner using docker compose
   become: true
   ansible.builtin.command: "docker compose up -d"
@@ -80,7 +106,9 @@
     chdir: "{{ gitea_act_runner_dir }}/docker-compose"
   register: compose_result
   changed_when: "'Creating' in compose_result.stdout or 'Recreating' in compose_result.stdout or 'Starting' in compose_result.stdout"
-  when: compose_template.changed or act_runner_config_template.changed
+  when: >-
+    compose_template.changed or act_runner_config_template.changed or
+    not (gitea_act_runner_current.stdout | default(''))
 
 - name: Verify container is running
   ansible.builtin.shell: |

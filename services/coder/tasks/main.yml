@@ -42,7 +42,7 @@
   ansible.builtin.file:
     path: "{{ coder_postgres_data_dir }}"
     state: directory
-    mode: "0755"
+    mode: "0700"
   when: install_coder | bool
 
 - name: Create Coder docker-compose.yml file

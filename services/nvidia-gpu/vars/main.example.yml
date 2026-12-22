@@ -16,7 +16,7 @@ install_shared_models: true # Whether to install shared models for multiple serv
 shared_models_backup_existing: true # Back up existing files before replacing with symlinks
 install_docker_compose: true # Whether to install latest docker-compose
 nvidia_configure_egpu: true # Whether to configure thunderbolt eGPU support
-install_watchtower: true # Whether to install watchtower for automatic container updates
+# Set install_watchtower in the inventory to opt in to automatic container updates.
 install_gpt_researcher: true # Whether to install GPT Researcher
 install_copilot_api: false # Whether to install Copilot API sidecar (OpenAI-compatible proxy for GitHub Copilot)
 install_open_terminal: false # Whether to install Open Terminal (sandboxed shell for Open WebUI agents)

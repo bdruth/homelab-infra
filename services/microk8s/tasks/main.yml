@@ -11,6 +11,7 @@
 - name: Check if snapd is available
   ansible.builtin.command: snap version
   register: snapd_check
+  check_mode: false
   changed_when: false
   ignore_errors: true
   when: install_microk8s | bool
@@ -41,8 +42,9 @@
 - name: Check if MicroK8s is already installed
   ansible.builtin.command: snap list microk8s
   register: microk8s_installed
+  check_mode: false
   changed_when: false
-  ignore_errors: true
+  failed_when: false
   when: install_microk8s | bool
 
 - name: Install MicroK8s via snap
@@ -54,6 +56,13 @@
     - install_microk8s | bool
     - microk8s_installed.rc != 0
   notify: restart microk8s
+
+- name: Skip cluster configuration when MicroK8s cannot be installed in check mode
+  ansible.builtin.meta: end_role
+  when:
+    - install_microk8s | bool
+    - ansible_check_mode
+    - microk8s_installed.rc != 0
 
 - name: Add current user to microk8s group
   ansible.builtin.user:
@@ -72,8 +81,9 @@
   when: install_microk8s | bool
 
 - name: Wait for MicroK8s to be ready
-  ansible.builtin.command: microk8s status --wait-ready
+  ansible.builtin.command: microk8s status --wait-ready --timeout=30
   register: microk8s_status
+  check_mode: false
   changed_when: false
   when: install_microk8s | bool
   retries: 10
@@ -83,6 +93,8 @@
 - name: Export MicroK8s kubeconfig
   ansible.builtin.command: microk8s config
   register: microk8s_kubeconfig
+  check_mode: false
+  no_log: true
   changed_when: false
   when: install_microk8s | bool
 
@@ -93,11 +105,14 @@
     owner: "{{ ansible_user }}"
     group: "{{ ansible_user }}"
     mode: "0600"
+  no_log: true
+  diff: false
   when: install_microk8s | bool
 
 - name: Get current enabled addons
   ansible.builtin.command: microk8s status --format yaml
   register: microk8s_status_yaml
+  check_mode: false
   changed_when: false
   when: install_microk8s | bool
 
@@ -155,6 +170,7 @@
 - name: Check if MicroK8s is running
   ansible.builtin.command: microk8s status --wait-ready --timeout=10
   register: microk8s_running_check
+  check_mode: false
   failed_when: false
   changed_when: false
   when: install_microk8s | bool

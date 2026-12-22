@@ -52,7 +52,8 @@
 - name: Deploy or upgrade KEDA release (backs Fission's mqtrigger-keda autoscaler)
   kubernetes.core.helm:
     name: "{{ keda_release_name }}"
-    chart_ref: "{{ keda_chart_repo_name }}/{{ keda_chart_name }}"
+    chart_ref: "{{ keda_chart_name }}"
+    chart_repo_url: "{{ keda_chart_repo_url }}"
     chart_version: "{{ keda_chart_version }}"
     namespace: "{{ keda_namespace }}"
     create_namespace: false
@@ -64,26 +65,41 @@
     fission_pin_router_port: >-
       {{ fission_chart_values.routerServiceType | default('') == 'LoadBalancer'
          and fission_chart_values.routerPort is defined }}
+    fission_webhook_values: "{{ fission_chart_values.webhook | default({}) }}"
+    fission_preserve_webhook_tls: >-
+      {{ not (fission_webhook_values.certManager.enabled | default(false) | bool)
+         and not (fission_webhook_values.caBundlePEM | default('')
+                  or fission_webhook_values.crtPEM | default('')
+                  or fission_webhook_values.keyPEM | default('')) }}
+    fission_use_post_renderer: "{{ fission_pin_router_port | bool or fission_preserve_webhook_tls | bool }}"
     fission_router_post_renderer: /usr/local/bin/fission-pin-router-service
   block:
-    - name: Install the LoadBalancer NodePort post-renderer
+    - name: Install the Fission Helm post-renderer
       ansible.builtin.template:
         src: pin-router-service.py.j2
         dest: "{{ fission_router_post_renderer }}"
         owner: root
         group: root
         mode: '0755'
-      when: fission_pin_router_port | bool
+      when: fission_use_post_renderer | bool
 
     - name: Deploy or upgrade Fission release
       kubernetes.core.helm:
         name: "{{ release_name }}"
-        chart_ref: "{{ chart_repo_name }}/{{ chart_name }}"
+        chart_ref: "{{ chart_name }}"
+        chart_repo_url: "{{ chart_repo_url }}"
         chart_version: "{{ fission_chart_version }}"
         namespace: "{{ fission_namespace }}"
         create_namespace: false
         values: "{{ fission_chart_values }}"
-        post_renderer: "{{ fission_router_post_renderer if fission_pin_router_port | bool else omit }}"
+        # Helm 3 accepts an executable path. Helm 4 requires a named plugin.
+        binary_path: "{{ '/snap/bin/microk8s.helm3' if fission_use_post_renderer | bool else omit }}"
+        post_renderer: "{{ fission_router_post_renderer if fission_use_post_renderer | bool else omit }}"
+        atomic: true
+        wait: true
+        timeout: 5m0s
+      no_log: true
+      diff: false
 
 - name: Allow the configured connector to reach the Fission internal router
   kubernetes.core.k8s:
@@ -123,6 +139,7 @@
     headers:
       Accept: application/vnd.github.v3+json
   register: fission_latest_release
+  check_mode: false
   when:
     - fission_cli_install | bool
     - fission_cli_version == ''
