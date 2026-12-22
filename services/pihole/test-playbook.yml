@@ -12,18 +12,12 @@
       ansible.builtin.template:
         src: pihole.toml.j2
         dest: /tmp/pihole.toml.test
-        mode: "0644"
+        mode: "0600"
+      vars:
+        pihole_api_password_hash: fixture-api-password-hash
       check_mode: false
-
-    - name: Display generated pihole.toml
-      ansible.builtin.command: cat /tmp/pihole.toml.test
-      register: pihole_toml_content
-      changed_when: false
-      check_mode: false
-
-    - name: Show pihole.toml content
-      ansible.builtin.debug:
-        var: pihole_toml_content.stdout_lines
+      diff: false
+      no_log: true
 
     ## The gravity templates emit SQL applied straight to gravity.db, so a
     ## templating error surfaces as a failed deploy rather than a bad render.
