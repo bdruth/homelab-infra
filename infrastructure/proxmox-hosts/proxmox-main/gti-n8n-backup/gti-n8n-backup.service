@@ -1,0 +1,15 @@
+[Unit]
+Description=Pull and verify a GTi n8n backup on the Proxmox spare disk
+Wants=network-online.target
+After=network-online.target
+OnFailure=gti-n8n-backup-notify@pull.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/gti-n8n-backup pull
+TimeoutStartSec=1h
+PrivateMounts=yes
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+UMask=0077

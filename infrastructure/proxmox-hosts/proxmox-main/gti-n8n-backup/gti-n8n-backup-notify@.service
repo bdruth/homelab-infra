@@ -1,0 +1,7 @@
+[Unit]
+Description=Report GTi n8n backup %i failure via Proxmox notifications
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/gti-n8n-backup-notify %i
+UMask=0077

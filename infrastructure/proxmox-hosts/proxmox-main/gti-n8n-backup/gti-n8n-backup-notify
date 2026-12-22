@@ -1,0 +1,29 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use PVE::Notify;
+
+my %failures = (
+    pull => [
+        'GTi n8n off-host backup failed',
+        'The nightly job failed to publish or retain a verified backup generation.',
+        'gti-n8n-backup.service',
+    ],
+    freshness => [
+        'GTi n8n off-host backup is stale or unavailable',
+        'The spare disk or a verified nightly generation from the last 28 hours is unavailable.',
+        'gti-n8n-backup-freshness.service',
+    ],
+);
+my ($title, $message, $unit) = @{ $failures{$ARGV[0]} // die "Unknown backup failure type\n" };
+my $data = PVE::Notify::common_template_data();
+$data->{'status-text'} = $title;
+$data->{error} = $message;
+$data->{'guest-table'} = { schema => { columns => [] }, data => [] };
+$data->{'total-time'} = 0;
+$data->{'total-size'} = 0;
+$data->{logs} = "See journalctl -u $unit on proxmox-main.";
+PVE::Notify::error(
+    'vzdump', $data,
+    { type => 'homelab-backup-mirror', hostname => $data->{hostname} },
+);

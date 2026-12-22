@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Forced SSH command on GTi. Stdout is exclusively the requested backup stream.
+set -euo pipefail
+
+stack=/opt/n8n-ai-starter-kit
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  n8n|email_triage_shadow)
+    exec podman exec n8n-postgres sh -eu -c '
+      exec pg_dump --no-password --format=custom --compress=0 --lock-wait-timeout=30s \
+        --username="$POSTGRES_USER" --dbname="$1"
+    ' sh "$SSH_ORIGINAL_COMMAND"
+    ;;
+  globals)
+    exec podman exec n8n-postgres sh -eu -c '
+      exec pg_dumpall --no-password --globals-only --username="$POSTGRES_USER" --database=n8n
+    '
+    ;;
+  files)
+    test -s "$stack/.env"
+    test -s "$stack/data/n8n/config"
+    exec tar -C "$stack" \
+      --exclude='data/n8n/n8nEventLog*.log' --exclude='data/n8n/crash.journal' \
+      -cf - .env docker-compose.yml dev/Dockerfile data/n8n data/shared
+    ;;
+  *)
+    echo 'Unknown GTi n8n backup stream' >&2
+    exit 64
+    ;;
+esac

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the freshness of the GTi n8n backup on Proxmox
+OnFailure=gti-n8n-backup-notify@freshness.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/gti-n8n-backup check
+TimeoutStartSec=30s
+UMask=0077

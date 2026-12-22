@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+disk_uuid=f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
+disk=/mnt/$disk_uuid
+destination=$disk/proxmox-backup-pilot/gti-n8n-offhost
+keep=7
+max_age=$((28 * 60 * 60))
+staging=.nightly.partial
+archives=(n8n.dump.zst email_triage_shadow.dump.zst globals.sql.zst n8n-files.tar.zst)
+
+mode=${1:-}
+case "$mode" in
+  pull|check) ;;
+  *) echo 'Usage: gti-n8n-backup {pull|check}' >&2; exit 64 ;;
+esac
+
+# Check the exact disk, and keep the working directory on that mount throughout.
+cd -- "$destination"
+if [[ "$(findmnt -n -o UUID --mountpoint "$disk")" != "$disk_uuid" ||
+      "$(stat -c %d .)" != "$(stat -c %d "$disk")" ||
+      "$(stat -c '%u:%a' .)" != 0:700 || "$(pwd -P)" != "$destination" ]]; then
+  echo "GTi n8n backup disk or destination permissions are invalid" >&2
+  exit 1
+fi
+
+shopt -s nullglob
+if [[ "$mode" == check ]]; then
+  generations=(nightly-????????T??????Z)
+  if (( ${#generations[@]} == 0 )); then
+    echo 'No verified GTi n8n nightly backup generation found' >&2
+    exit 1
+  fi
+  latest=${generations[-1]}
+  age=$(( $(date +%s) - $(stat -c %Y -- "$latest") ))
+  if [[ ! -d "$latest" || -L "$latest" || ! -s "$latest/SHA256SUMS" ]] ||
+     (( age < 0 || age >= max_age )); then
+    echo "GTi n8n nightly backup is stale or invalid ($latest, age ${age}s)" >&2
+    exit 1
+  fi
+  for archive in "${archives[@]}"; do
+    if [[ ! -s "$latest/$archive" ]]; then
+      echo "GTi n8n nightly backup is missing $archive ($latest)" >&2
+      exit 1
+    fi
+  done
+  echo "GTi n8n nightly backup is fresh ($latest, age ${age}s)"
+  exit 0
+fi
+
+exec 9>.nightly.lock
+flock -n 9
+rm -rf -- "$staging"
+mkdir -- "$staging"
+trap 'rm -rf -- "$staging"' EXIT
+trap 'exit 1' HUP INT TERM
+
+remote=(ssh -F /dev/null -T -o BatchMode=yes -o ConnectTimeout=15
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o IdentitiesOnly=yes
+  -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null
+  -o UserKnownHostsFile=/etc/gti-n8n-backup/known_hosts
+  -i /etc/gti-n8n-backup/id_ed25519 root@192.168.7.151)
+
+streams=(n8n email_triage_shadow globals files)
+for index in "${!streams[@]}"; do
+  echo "Receiving GTi n8n backup stream: ${streams[index]}"
+  archive=$staging/${archives[index]}
+  "${remote[@]}" "${streams[index]}" </dev/null | zstd -q -T1 -o "$archive"
+  zstd -tq -- "$archive"
+done
+
+(
+  cd -- "$staging"
+  sha256sum -- "${archives[@]}" > SHA256SUMS
+)
+generation=nightly-$(date -u +%Y%m%dT%H%M%SZ)
+if [[ -e "$generation" || -L "$generation" ]]; then
+  echo "GTi n8n backup generation already exists: $generation" >&2
+  exit 1
+fi
+touch -- "$staging"
+mv -T -- "$staging" "$generation"
+sync -f .
+
+generations=(nightly-????????T??????Z)
+if (( ${#generations[@]} > keep )); then
+  rm -rf -- "${generations[@]:0:${#generations[@]}-keep}"
+fi
+echo "Published verified GTi n8n backup: $generation"
