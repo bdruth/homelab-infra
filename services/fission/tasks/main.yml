@@ -95,9 +95,8 @@
         # Helm 3 accepts an executable path. Helm 4 requires a named plugin.
         binary_path: "{{ '/snap/bin/microk8s.helm3' if fission_use_post_renderer | bool else omit }}"
         post_renderer: "{{ fission_router_post_renderer if fission_use_post_renderer | bool else omit }}"
-        atomic: true
-        wait: true
-        timeout: 5m0s
+        # The router can serve its NodePort without a LoadBalancer ingress IP.
+        wait: false
       no_log: true
       diff: false
 
