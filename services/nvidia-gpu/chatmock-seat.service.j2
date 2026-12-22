@@ -23,7 +23,7 @@ ExecStart=/usr/bin/docker run --name chatmock-{{ item.name }} \
   -e PORT=8000 \
   -e CHATGPT_LOCAL_REASONING_EFFORT={{ chatgpt_proxy_reasoning_effort }} \
   -e CHATGPT_LOCAL_REASONING_COMPAT=think-tags \
-  localhost/chatmock:{{ chatgpt_proxy_image_tag }} serve
+  localhost/chatmock:{{ item.image_tag | default(chatgpt_proxy_image_tag) }} serve
 
 ExecStop=/usr/bin/docker stop chatmock-{{ item.name }}
 

@@ -12,7 +12,7 @@
   check_mode: false
   when: install_ollama | bool
 
-- name: Install latest Ollama using official installer
+- name: Install pinned Ollama using official installer
   when:
     - install_ollama | bool
     - ollama_version_check.rc != 0
@@ -25,8 +25,9 @@
 
     - name: Download Ollama installer script
       ansible.builtin.get_url:
-        url: https://ollama.com/install.sh
+        url: "https://github.com/ollama/ollama/releases/download/v{{ ollama_install_version }}/install.sh"
         dest: "{{ ollama_temp_dir.path }}/install.sh"
+        checksum: "sha256:{{ ollama_installer_sha256 }}"
         mode: "0755"
       register: ollama_script_download
 
@@ -35,6 +36,7 @@
         cmd: ./install.sh
         chdir: "{{ ollama_temp_dir.path }}"
       environment:
+        OLLAMA_VERSION: "{{ ollama_install_version }}"
         OLLAMA_YES: "yes" # Non-interactive installation
       register: ollama_install
       changed_when: ollama_install.rc == 0

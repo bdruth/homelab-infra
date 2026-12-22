@@ -27,6 +27,35 @@
   when: nvidia_install_gpu_drivers | bool or nvidia_install_cuda_toolkit | bool
 
 # Install NVIDIA packages
+- name: Create NVIDIA CDI compatibility drop-in directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - nvidia-cdi-refresh.service
+    - open-webui.service
+  when: nvidia_cdi_legacy_schema | default(false) | bool
+
+# Both units generate the same runtime CDI file. Podman before 5.1 requires
+# the toolkit to omit additional device group IDs from that file.
+- name: Keep CDI generation compatible with the host container engine
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item }}.d/10-cdi-compat.conf"
+    content: |
+      [Service]
+      Environment=NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - nvidia-cdi-refresh.service
+    - open-webui.service
+  notify: Reload systemd
+  when: nvidia_cdi_legacy_schema | default(false) | bool
+
 - name: Install NVIDIA driver packages
   ansible.builtin.apt:
     name:
@@ -44,11 +73,9 @@
 
 - name: Install CUDA toolkit packages
   ansible.builtin.apt:
-    name:
-      - cuda-toolkit
-      - nvidia-cuda-toolkit
-      - nvidia-cuda-samples
-      - nvidia-container-toolkit
+    name: >-
+      {{ nvidia_cuda_toolkit_packages
+         + ['nvidia-cuda-toolkit', 'nvidia-cuda-samples', 'nvidia-container-toolkit'] }}
     state: present
     update_cache: true
     cache_valid_time: 3600

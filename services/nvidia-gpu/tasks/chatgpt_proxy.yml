@@ -17,10 +17,17 @@
       - chatgpt_proxy_seats | default([]) | length > 0
       - chatgpt_proxy_seats | map(attribute='name') | unique | list | length == chatgpt_proxy_seats | length
       - chatgpt_proxy_seats | map(attribute='emails') | map('length') | min > 0
+      - >-
+        chatgpt_proxy_seats | selectattr('image_tag', 'defined') | map(attribute='image_tag')
+        | reject('string') | list | length == 0
+      - >-
+        chatgpt_proxy_seats | selectattr('image_tag', 'defined') | map(attribute='image_tag')
+        | reject('regex', '[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}', match_type='fullmatch')
+        | list | length == 0
     fail_msg: >-
       chatgpt_proxy_router_key must be set (`openssl rand -hex 24`) and
       chatgpt_proxy_seats needs at least one seat, each with a unique `name`
-      and a non-empty `emails` list.
+      and a non-empty `emails` list. Any `image_tag` must be a valid local image tag.
     quiet: true
 
 - name: Create ChatGPT proxy base directories
@@ -71,6 +78,19 @@
   when: chatgpt_proxy_image_check.rc != 0
   changed_when: true
 
+- name: Verify explicitly selected ChatMock images are available locally
+  ansible.builtin.command:
+    argv:
+      - docker
+      - image
+      - inspect
+      - "localhost/chatmock:{{ item.image_tag }}"
+  loop: "{{ chatgpt_proxy_seats | selectattr('image_tag', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+  check_mode: false
+
 - name: Template ChatGPT seat login helper
   ansible.builtin.template:
     src: chatmock-login.sh.j2
@@ -99,9 +119,10 @@
   loop: "{{ chatgpt_proxy_seats }}"
   loop_control:
     label: "{{ item.name }}"
+  register: chatgpt_proxy_seat_units
   notify:
     - Reload systemd
-    - Restart ChatGPT seat services
+    - Restart changed ChatGPT seat services
 
 - name: Create systemd service for the ChatGPT router
   ansible.builtin.template:

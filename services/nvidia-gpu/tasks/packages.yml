@@ -50,7 +50,9 @@
 
 - name: Install latest docker-compose
   ansible.builtin.get_url:
-    url: "https://github.com/docker/compose/releases/download/{{ docker_compose_version }}/docker-compose-{{ ansible_facts['system'] }}-{{ ansible_facts['architecture'] }}"
+    url: >-
+      {{ 'https://github.com/docker/compose/releases/download/' ~ docker_compose_version
+         ~ '/docker-compose-' ~ ansible_facts['system'] ~ '-' ~ ansible_facts['architecture'] }}
     dest: /usr/local/bin/docker-compose
     mode: "0755"
     force: true

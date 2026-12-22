@@ -39,12 +39,13 @@ notify() {
     if [ -z "$PUSHOVER_TOKEN" ] || [ -z "$PUSHOVER_USER" ]; then
         return 0
     fi
+    # Read secret form fields through inherited descriptors instead of argv.
     curl -fsS -m 15 \
-        --form-string "token=${PUSHOVER_TOKEN}" \
-        --form-string "user=${PUSHOVER_USER}" \
-        --form-string "title=${title}" \
-        --form-string "message=${message}" \
-        --form-string "priority=${priority}" \
+        --data-urlencode "token@"<(printf '%s' "$PUSHOVER_TOKEN") \
+        --data-urlencode "user@"<(printf '%s' "$PUSHOVER_USER") \
+        --data-urlencode "title=${title}" \
+        --data-urlencode "message=${message}" \
+        --data-urlencode "priority=${priority}" \
         https://api.pushover.net/1/messages.json >/dev/null 2>&1 \
         || log "pushover notification failed"
 }

@@ -11,7 +11,7 @@ set -eu
 SEAT="${1:-}"
 case "$SEAT" in
 {% for seat in chatgpt_proxy_seats %}
-    {{ seat.name }}) ;;
+    {{ seat.name }}) IMAGE_TAG="{{ seat.image_tag | default(chatgpt_proxy_image_tag) }}" ;;
 {% endfor %}
     *) echo "usage: $0 <{{ chatgpt_proxy_seats | map(attribute='name') | join('|') }}>" >&2; exit 2 ;;
 esac
@@ -25,7 +25,7 @@ docker run --rm -it \
     -v "${SEAT_DIR}:/data" \
     -e CHATGPT_LOCAL_HOME=/data \
     -e PYTHONUNBUFFERED=1 \
-    localhost/chatmock:{{ chatgpt_proxy_image_tag }} chatmock login --headless
+    "localhost/chatmock:${IMAGE_TAG}" chatmock login --headless
 
 chmod 600 "${SEAT_DIR}/auth.json"
 systemctl restart "chatmock-${SEAT}.service"

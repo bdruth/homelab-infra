@@ -10,8 +10,7 @@
     that: open_terminal_api_key | default('') | length > 0
     fail_msg: >-
       open_terminal_api_key is empty. Generate one with `openssl rand -hex 24`
-      and store it in the git-crypt-protected vars/main.yml (hex avoids
-      characters systemd treats specially in unit files).
+      and store it in the git-crypt-protected vars/main.yml.
     quiet: true
 
 # No owner/group: the image entrypoint chowns /home/user to its own user, so
@@ -24,6 +23,25 @@
   loop:
     - "{{ open_terminal_install_dir }}"
     - "{{ open_terminal_install_dir }}/data"
+
+- name: Create Open Terminal secret directory
+  ansible.builtin.file:
+    path: /etc/open-terminal
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Template Open Terminal secrets env file
+  ansible.builtin.template:
+    src: open-terminal.env.j2
+    dest: /etc/open-terminal/open-terminal.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  notify: Restart Open Terminal service
 
 - name: Create systemd service for Open Terminal
   ansible.builtin.template:

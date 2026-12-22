@@ -18,7 +18,7 @@ ExecStartPre=-/usr/bin/docker pull ghcr.io/open-webui/open-terminal:{{ open_term
 # browser.
 ExecStart=/usr/bin/docker run --name open-terminal \
   -v {{ open_terminal_install_dir }}/data:/home/user \
-  -e OPEN_TERMINAL_API_KEY={{ open_terminal_api_key }} \
+  --env-file /etc/open-terminal/open-terminal.env \
   -p {{ open_terminal_port }}:8000 \
   ghcr.io/open-webui/open-terminal:{{ open_terminal_image_tag }}
 

@@ -12,29 +12,49 @@
   check_mode: false
   when: install_btop | bool
 
-- name: Install latest btop from GitHub
+- name: Install configured btop release from GitHub
   when:
     - install_btop | bool
-    - btop_version_check.rc != 0 or btop_version not in btop_version_check.stdout
+    - >-
+      btop_version_check.rc != 0 or
+      btop_version_check.stdout is not search('(?<![0-9.])' ~ (btop_version | regex_escape) ~ '(?![0-9.])')
+  vars:
+    btop_release_assets:
+      "1.4.8":
+        filename: btop-x86_64-unknown-linux-musl.tar.gz
+        checksum: sha256:af589cf82cc9ea9c29ce050b9239a13bef2d1492256d476156e1054a42ce89ad
+    btop_release_asset: "{{ btop_release_assets.get(btop_version, {}) }}"
   block:
+    - name: Report pending btop installation in check mode
+      ansible.builtin.debug:
+        msg: "Would install btop {{ btop_version }}"
+      changed_when: true
+      when: ansible_check_mode
+
     - name: Create temp directory for btop download
       ansible.builtin.tempfile:
         state: directory
         suffix: btop
       register: btop_temp_dir
+      when: not ansible_check_mode
 
-    - name: Download latest btop release
+    - name: Download configured btop release
       ansible.builtin.get_url:
-        url: "https://github.com/aristocratos/btop/releases/download/v{{ btop_version }}/btop-x86_64-linux-musl.tbz"
-        dest: "{{ btop_temp_dir.path }}/btop.tbz"
+        url: >-
+          {{ 'https://github.com/aristocratos/btop/releases/download/v' ~ btop_version ~ '/'
+             ~ (btop_release_asset.filename | default('btop-x86_64-linux-musl.tbz')) }}
+        dest: "{{ btop_temp_dir.path }}/{{ btop_release_asset.filename | default('btop-x86_64-linux-musl.tbz') }}"
+        checksum: "{{ btop_release_asset.checksum | default(omit) }}"
         mode: "0644"
       register: btop_download
+      when: not ansible_check_mode
 
     - name: Extract btop archive
       ansible.builtin.unarchive:
-        src: "{{ btop_temp_dir.path }}/btop.tbz"
+        src: "{{ btop_download.dest }}"
         dest: "{{ btop_temp_dir.path }}"
         remote_src: true
+      when: not ansible_check_mode
 
     - name: Install btop
       ansible.builtin.command:
@@ -42,8 +62,11 @@
         chdir: "{{ btop_temp_dir.path }}/btop"
       register: btop_install
       changed_when: btop_install.rc == 0
+      when: not ansible_check_mode
 
+  always:
     - name: Clean up temp directory
       ansible.builtin.file:
         path: "{{ btop_temp_dir.path }}"
         state: absent
+      when: btop_temp_dir.path is defined

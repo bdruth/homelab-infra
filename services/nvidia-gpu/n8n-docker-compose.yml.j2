@@ -6,7 +6,6 @@ name: n8n-ai-starter-kit
 services:
   n8n:
     container_name: n8n
-    # image: docker.n8n.io/n8nio/n8n:latest
     build:
       context: ./dev
       dockerfile: Dockerfile
@@ -50,7 +49,7 @@ services:
 
   postgres:
     container_name: n8n-postgres
-    image: postgres:16
+    image: "docker.io/library/postgres:16.16-trixie@sha256:e8a7960781a4aeb21928aa4565124f0e469bd27e0bcc4321d8b9102145312f84"
     restart: always
     environment:
       - POSTGRES_USER=${POSTGRES_USER}
@@ -72,7 +71,7 @@ services:
 
   qdrant:
     container_name: n8n-qdrant
-    image: qdrant/qdrant
+    image: "docker.io/qdrant/qdrant:v1.20.3@sha256:8429213d813aadfb69405529ed613147837a092610f25f73624403b5bc929182"
     restart: always
     volumes:
       - ${QDRANT_BASE_PATH}:/qdrant/storage

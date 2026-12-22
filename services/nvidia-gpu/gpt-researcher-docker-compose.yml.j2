@@ -3,7 +3,7 @@ version: '3'
 services:
   gpt-researcher:
     container_name: gpt-researcher
-    image: gptresearcher/gpt-researcher:latest
+    image: "docker.io/gptresearcher/gpt-researcher@sha256:8e0975ec9aaddc49c17c59568a25618c8a5f75b7a5f1fab35bc90e6c6dc950c7"
     restart: always
     ports:
       - "{{ gpt_researcher_port }}:8000"

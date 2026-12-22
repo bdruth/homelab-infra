@@ -8,6 +8,10 @@ Type=simple
 Restart=always
 RestartSec=10
 WorkingDirectory={{ copilot_api_install_dir }}
+{% if copilot_api_registry_token | default('') | length > 0 %}
+Environment="DOCKER_CONFIG={{ copilot_api_install_dir }}/.docker"
+Environment="REGISTRY_AUTH_FILE={{ copilot_api_install_dir }}/.docker/config.json"
+{% endif %}
 ExecStartPre=-/usr/bin/docker stop copilot-api
 ExecStartPre=-/usr/bin/docker rm copilot-api
 ExecStartPre=-/usr/bin/docker pull {{ copilot_api_image }}:{{ copilot_api_image_tag }}

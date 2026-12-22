@@ -1,45 +1,24 @@
 ---
-# Open WebUI OpenAI-Connection Seed (host-side)
+# Managed OpenAI-compatible WebUI connections
 #
-# Open WebUI runs with ENABLE_PERSISTENT_CONFIG=false: env vars seed the in-DB
-# config every time the container is (re)created. OPENAI_API_BASE_URLS and
-# OPENAI_API_KEYS have env-var equivalents and are seeded directly by the
-# systemd unit; OPENAI_API_CONFIGS (per-connection api_type, model_ids) does
-# not, so we cannot express it as IaC via env vars alone.
-#
-# Solution: ship a host-side seed script that the open-webui systemd unit
-# runs as ExecStartPost. The script waits for /ready, then POSTs the desired
-# OPENAI_API_CONFIGS to /openai/config/update. Because the systemd unit fires
-# the script on every container start, the config survives Ansible runs,
-# manual systemctl restart, host reboots, and image bumps.
-#
-# This task templates three files on the host:
-#   * /usr/local/bin/open-webui-seed-connections.sh  (the seed script)
-#   * /etc/open-webui/admin-token                    (0600, root)
-#   * /etc/open-webui/connections.json               (the POST payload)
-# Then notifies the Open WebUI restart handler so the next container start
-# picks up the script + freshly-rendered payload.
-#
-# One-time bootstrap (per host):
-#   1. Log into Open WebUI as an admin (via Authelia OIDC).
-#   2. Click avatar -> Settings -> Account -> API Keys -> Create new key.
-#   3. Store the key in services/nvidia-gpu/vars/main.yml (git-crypt protected)
-#      as `open_webui_admin_api_token`.
-#
-# When the token is empty the script + payload are removed and the systemd
-# hook becomes a no-op, so initial deploys before the bootstrap don't fail.
+# Current images can load OPENAI_API_CONFIGS from the service environment.
+# Older images use the startup admin API hook when open_webui_admin_api_token
+# is configured. Both paths use the same resolved connection definitions.
 
 - name: Skip Open WebUI connection seed when no admin token is configured
   ansible.builtin.debug:
     msg: >-
-      open_webui_admin_api_token is empty; removing seed payload so
-      ExecStartPost is a no-op. See
-      services/nvidia-gpu/tasks/open_webui_connections.yml for bootstrap
-      instructions.
-  when: open_webui_admin_api_token | default('') | length == 0
+      open_webui_admin_api_token is empty, so the startup seed hook will skip
+      applying managed connections. Configure the token for older images or
+      enable open_webui_use_native_connection_env on a supported image.
+  when:
+    - not (open_webui_use_native_connection_env | default(false) | bool)
+    - open_webui_admin_api_token | default('') | length == 0
 
 - name: Remove seed payload when no admin token is configured
-  when: open_webui_admin_api_token | default('') | length == 0
+  when:
+    - not (open_webui_use_native_connection_env | default(false) | bool)
+    - open_webui_admin_api_token | default('') | length == 0
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -47,8 +26,10 @@
     - /etc/open-webui/admin-token
     - /etc/open-webui/connections.json
 
-- name: Provision Open WebUI connection seed payload
-  when: open_webui_admin_api_token | default('') | length > 0
+- name: Resolve managed Open WebUI connections
+  when: >-
+    (open_webui_use_native_connection_env | default(false) | bool) or
+    (open_webui_admin_api_token | default('') | length > 0)
   block:
     # We need to know which models the proxy currently advertises so the
     # chat-completions connection's allowlist can be "everything except
@@ -137,9 +118,10 @@
       loop_control:
         index_var: item_index
         loop_var: item_value
-        label: "{{ item_value.url }}"
+      no_log: true
 
     - name: Write Open WebUI admin token
+      when: not (open_webui_use_native_connection_env | default(false) | bool)
       ansible.builtin.copy:
         dest: /etc/open-webui/admin-token
         content: "{{ open_webui_admin_api_token }}"
@@ -147,14 +129,16 @@
         group: root
         mode: "0600"
       no_log: true
+      diff: false
       notify: Restart Open WebUI service
 
     - name: Write Open WebUI connection seed payload
+      when: not (open_webui_use_native_connection_env | default(false) | bool)
       ansible.builtin.copy:
         dest: /etc/open-webui/connections.json
         owner: root
         group: root
-        mode: "0644"
+        mode: "0600"
         content: >-
           {{
             {
@@ -164,11 +148,13 @@
               'OPENAI_API_CONFIGS': _open_webui_openai_configs,
             } | to_nice_json
           }}
+      no_log: true
+      diff: false
       notify: Restart Open WebUI service
 
-    - name: Report Open WebUI connection seed
+    - name: Report configured Open WebUI connections
       ansible.builtin.debug:
-        msg: "Wrote Open WebUI connection seed, model counts per index: {{ _connection_summary }}"
+        msg: "Resolved Open WebUI model counts per connection: {{ _connection_summary }}"
       vars:
         _connection_summary: >-
           {{

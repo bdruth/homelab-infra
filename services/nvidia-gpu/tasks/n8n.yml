@@ -24,21 +24,16 @@
     owner: 999
     group: 999
 
-- name: Create n8n shared data directory with proper permissions
+- name: Create n8n data directories writable by the container user
   ansible.builtin.file:
-    path: "{{ n8n_install_dir }}/data/shared"
+    path: "{{ n8n_install_dir }}/data/{{ item }}"
     state: directory
-    mode: "0777" # Permissive mode to ensure all containers can access
-    owner: root
-    group: root
-
-- name: Create n8n data directory with 1000:1000 ownership
-  ansible.builtin.file:
-    path: "{{ n8n_install_dir }}/data/n8n"
-    state: directory
-    mode: "0777" # Permissive mode to ensure container can write
-    owner: 1000 # This is the uid of the node user in the container
-    group: 1000 # This is the gid of the node user in the container
+    mode: "0750"
+    owner: "1000"
+    group: "1000"
+  loop:
+    - shared
+    - n8n
 
 - name: Determine Docker Compose profile based on GPU
   ansible.builtin.set_fact:
@@ -52,9 +47,10 @@
     group: root
     mode: "0600"
   register: n8n_env_updated
+  diff: false
+  no_log: true
 
-# Build context for the compose n8n service: the stock image plus a patched
-# @langchain/ollama for the N8N_AI_OLLAMA_BASE_URL integration.
+# Build context for the Compose service using the pinned upstream n8n image.
 - name: Create n8n image build context directory
   ansible.builtin.file:
     path: "{{ n8n_install_dir }}/dev"

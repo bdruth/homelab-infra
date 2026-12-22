@@ -25,8 +25,8 @@ install_chatgpt_proxy: false # Whether to install the per-seat ChatGPT subscript
 
 # Package versions and configuration
 nvidia_driver_version: "580-open" # Used in package name (nvidia-driver-580-open)
-btop_version: "1.4.0" # Version to install from GitHub releases
-n8n_version: "main" # Git branch or tag to use for n8n installation
+btop_version: "1.4.8" # Version to install from GitHub releases
+n8n_version: "2.49.5@sha256:c349b24d6e242b4ea14d75e6f1a90c50e348cf4b1c4512b4a0a50219ead6533d" # Docker tag with optional manifest digest
 
 # NVIDIA Container Runtime options
 nvidia_container_debug: false # Set to true for debugging
@@ -82,10 +82,10 @@ open_webui_default_pinned_models: [] # Models pinned to the top of the picker
 open_webui_task_model_external: "" # Model for titles/tags/search queries (empty = current chat model)
 open_webui_bypass_model_access_control: false # true = all users see all active models, ignoring per-model access
 
-# Open WebUI OpenAI API configuration
-open_webui_enable_openai_api: true # Enable OpenAI API support
-open_webui_openai_api_base_url: "https://api.openai.com/v1" # OpenAI API base URL
-open_webui_openai_api_key: "sk-example-key-replace-with-actual-key" # OpenAI API key (replace with actual key)
+# Open WebUI OpenAI-compatible provider configuration
+open_webui_enable_openai_api: false # Enable when a local provider is configured
+open_webui_openai_api_base_url: "http://host.containers.internal:{{ chatgpt_proxy_router_port }}/v1"
+open_webui_use_native_connection_env: false # Enable for images that parse OPENAI_API_CONFIGS from the environment
 open_webui_secret_key: "" # Secret key for Open WebUI, e.g. `head -c 12 /dev/random | base64`
 # Secrets above are written to /etc/open-webui/open-webui.env (0600), not into the unit file.
 
@@ -162,12 +162,12 @@ gpt_researcher_ollama_embed_model: "nomic-embed-text" # Ollama model to use for 
 copilot_api_install_dir: "/opt/copilot-api" # Installation directory (token persists under data/)
 copilot_api_port: "4141" # Host loopback port for the proxy
 copilot_api_image: "gitea.example.com/<owner>/copilot-api" # Image published by Gitea Actions
-copilot_api_image_tag: "latest" # Image tag to pull
+copilot_api_image_tag: "0698fbe@sha256:6307a01db09936d7201befce407685c394220120eaf4988cd1362a79fb97f204" # Immutable image reference
 copilot_api_github_token: "" # GitHub token from `npx copilot-api@latest auth --show-token` (store in real vars/main.yml)
 copilot_api_account_type: "individual" # Copilot account type: individual, business, enterprise
 copilot_api_rate_limit_seconds: 30 # Minimum seconds between requests (anti-abuse-detection)
 copilot_api_wait_on_limit: true # Wait during cooldown instead of returning 429
-copilot_api_registry_user: "" # Username for the private container registry (used to write /root/.docker/config.json)
+copilot_api_registry_user: "" # Username for the private container registry (used by the Copilot API service)
 copilot_api_registry_token: "" # Read-token for the private container registry (leave empty to skip docker login)
 
 # Open Terminal configuration
@@ -176,6 +176,9 @@ copilot_api_registry_token: "" # Read-token for the private container registry (
 # Models use it once it is selected from the cloud icon in a chat.
 open_terminal_install_dir: "/opt/open-terminal" # Installation directory (user files persist under data/)
 open_terminal_port: "8000" # Host port for the Open Terminal API
+# Open WebUI user ids allowed to use the terminal. Empty means admin-only.
+# Everyone listed shares one container, home folder and sudo.
+open_webui_terminal_user_ids: []
 open_terminal_image_tag: "0.14.4" # Image tag, optionally with @sha256:<digest> to pin
 open_terminal_api_key: "" # Generate with `openssl rand -hex 24` (store in real vars/main.yml)
 
@@ -183,7 +186,7 @@ open_terminal_api_key: "" # Generate with `openssl rand -hex 24` (store in real 
 # When install_searxng is true, Open WebUI uses it instead of open_webui_web_search_engine.
 searxng_install_dir: "/opt/searxng" # Installation directory (settings.yml is templated here)
 searxng_port: "8888" # Host port for SearXNG
-searxng_image_tag: "2026.10.24-ef0ec03da" # Image tag
+searxng_image_tag: "2026.10.24-ef0ec03da@sha256:7c7cbe509429e82755104b2a95f52085a98633c95d53f44e4e905fa3a59f08c8" # Image tag and digest
 searxng_secret_key: "" # Generate with `openssl rand -hex 32` (store in real vars/main.yml)
 
 # ChatGPT subscription proxy configuration
@@ -194,7 +197,7 @@ searxng_secret_key: "" # Generate with `openssl rand -hex 32` (store in real var
 chatgpt_proxy_install_dir: "/opt/chatgpt-proxy" # Installation directory (seat logins live under seats/)
 chatgpt_proxy_network: "chatgpt-proxy" # Private container network shared by the router and seats
 chatgpt_proxy_router_port: "8090" # Host port Open WebUI uses to reach the router
-chatgpt_proxy_router_image_tag: "2.11.7" # Caddy image tag
+chatgpt_proxy_router_image_tag: "2.11.9" # Caddy image tag
 chatgpt_proxy_chatmock_repo: "https://github.com/RayBytes/ChatMock.git" # ChatMock source, built into an image on the host
 chatgpt_proxy_chatmock_ref: "be9e8e62864c83953dc9c7b9e307c4ec61825f32" # Pinned commit (the published image predates GPT-6 support)
 chatgpt_proxy_image_tag: "{{ chatgpt_proxy_chatmock_ref[:12] }}" # Local image tag derived from the commit
@@ -205,13 +208,14 @@ chatgpt_proxy_seats: # One entry per ChatGPT seat
     emails: ["alice@example.com"] # Open WebUI login emails served by this seat
   - name: "bob"
     emails: ["bob@example.com"]
+    # image_tag: "tested-local-tag" # Optional prebuilt localhost/chatmock tag for this seat
 
 # Open WebUI: declarative OpenAI connection list
-# Provisions OPENAI_API_BASE_URLS / KEYS / CONFIGS via Open WebUI's admin API
-# on each deploy. One-time bootstrap: log in as admin, generate an API token,
-# store it as `open_webui_admin_api_token` in vars/main.yml. Leaving the token
-# empty skips provisioning entirely.
-open_webui_admin_api_token: "" # API token from Open WebUI Settings > Account > API Keys
+# Images supporting OPENAI_API_CONFIGS can load connections from the root-only
+# env file with open_webui_use_native_connection_env enabled. For older images,
+# store the WebUI admin API token in the git-crypt-protected vars/main.yml so the
+# startup hook can apply these settings.
+open_webui_admin_api_token: "" # Used only by the startup hook for older images
 # GitHub Copilot models that only respond on the Responses API. Driven by
 # both connection #1's allowlist below and connection #0's exclude_ids,
 # so adding a new Responses-only model is a single-line change.

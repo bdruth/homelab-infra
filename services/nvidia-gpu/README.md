@@ -61,6 +61,7 @@ Each major component can be enabled or disabled using variables:
 
 - `nvidia_install_gpu_drivers` - Whether to install NVIDIA GPU drivers
 - `nvidia_install_cuda_toolkit` - Whether to install CUDA toolkit
+- `nvidia_cuda_toolkit_packages` - NVIDIA CUDA toolkit packages to install. Defaults to `cuda-toolkit`. GTi installs the CUDA 13.0 runtime used by Colibri and the CUDA 13.2 compiler toolkit explicitly.
 - `install_btop` - Whether to install btop
 - `install_ollama` - Whether to install Ollama
 - `install_uv` - Whether to install uv Python package manager
@@ -209,6 +210,7 @@ When `install_open_terminal: true`, this role runs [open-webui/open-terminal](ht
 
 - Generate the key with `openssl rand -hex 24` and store it as `open_terminal_api_key` in the git-crypt-protected `vars/main.yml`.
 - Open WebUI proxies requests server-side, so the key never reaches a browser.
+- **Who can use it.** A connection with no access grants is admin-only. List Open WebUI user ids in `open_webui_terminal_user_ids` to let other accounts use it (find ids in the `user` table, or the admin user list). Everyone listed shares one container, one home folder and passwordless `sudo`. Set the list in `vars/main.yml`, because settings changed in the Open WebUI UI reset on restart.
 - In a chat, pick the terminal from the cloud icon in the message box. Use a model that is reliable at multi-step tool calls.
 - The container has unrestricted network egress and root-equivalent control of its own filesystem only. It is not given the Docker socket. Turn on "Ask for approval" if you want to review commands.
 
@@ -222,6 +224,7 @@ When `install_chatgpt_proxy: true`, this role lets Open WebUI use ChatGPT/Codex 
 
 - **Not an approved integration.** OpenAI has said third-party clients using Sign in with ChatGPT are not an approved use, so it can stop working or draw account action at any time. Keep other model providers available.
 - **Unofficial image.** The published ChatMock image predates GPT-6 support, so the role builds an image on the host from the commit in `chatgpt_proxy_chatmock_ref`. Bumping the ref builds a new image.
+- **Per-seat image rollout.** Set `image_tag` on a single seat to use an already-built `localhost/chatmock` image. The role verifies that the image exists and restarts only seats whose units change. The login helper uses each seat's selected image.
 - **Seats** are listed in `chatgpt_proxy_seats` (a `name` slug and the Open WebUI login `emails` for each). Add a connection to `open_webui_connections` as shown in `vars/main.example.yml`.
 - **One-time login per seat**, as that seat's ChatGPT user, after the first deploy: `sudo chatmock-login <seat>`. It prints a short code and a URL; open the URL in any browser, sign in as that user, and enter the code (device-code sign-in, so nothing is pasted back). A seat's service stays inactive until its login exists. Logins are stored in `/opt/chatgpt-proxy/seats/<seat>/auth.json`; treat them like passwords.
 - **Network.** ChatMock has no authentication of its own, so the seat containers publish no ports. Only the router is reachable, and it requires the shared key (`chatgpt_proxy_router_key`).

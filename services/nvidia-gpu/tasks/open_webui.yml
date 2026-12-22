@@ -12,10 +12,6 @@
     - "{{ open_webui_install_dir }}"
     - "{{ open_webui_install_dir }}/data"
 
-# The seed script is referenced by the systemd unit's ExecStartPost line, so
-# it must exist before the unit starts. The actual seed payload (admin token
-# and connection JSON) is written later by open_webui_connections.yml; the
-# script no-ops when those files are missing.
 - name: Ensure /etc/open-webui exists
   ansible.builtin.file:
     path: /etc/open-webui
@@ -25,12 +21,23 @@
     mode: "0755"
 
 - name: Template Open WebUI connection seed script
+  when: not (open_webui_use_native_connection_env | default(false) | bool)
   ansible.builtin.template:
     src: open-webui-seed-connections.sh.j2
     dest: /usr/local/bin/open-webui-seed-connections.sh
     owner: root
     group: root
     mode: "0755"
+
+- name: Verify native WebUI connection inputs
+  when: open_webui_use_native_connection_env | default(false) | bool
+  ansible.builtin.assert:
+    that: open_webui_connections | default([]) | length > 0
+    fail_msg: Native Open WebUI connection configuration needs at least one configured connection.
+
+- name: Resolve Open WebUI connection settings before rendering startup files
+  ansible.builtin.import_tasks: open_webui_connections.yml
+  when: open_webui_connections | default([]) | length > 0
 
 # Secrets live here, not in the unit file: the unit is world-readable and its
 # ExecStart line shows up in `systemctl status`. no_log keeps the values out of
@@ -43,6 +50,7 @@
     group: root
     mode: "0600"
   no_log: true
+  diff: false
   notify: Restart Open WebUI service
 
 - name: Create systemd service for Open WebUI
@@ -66,13 +74,6 @@
   register: open_webui_service
   ignore_errors: "{{ ansible_check_mode }}"
 
-# The seed payload (admin token + connections.json) is written by
-# tasks/open_webui_connections.yml, imported separately at the end of the
-# role. The systemd unit's ExecStartPost hook reapplies it on every container
-# start, so the connection config (including OPENAI_API_CONFIGS, which has no
-# env-var equivalent in Open WebUI) survives Ansible runs, manual restarts,
-# and host reboots.
-
 # Health watchdog. Open WebUI wedged twice in a restart loop for ~9 hours with
 # nothing noticing; this restarts it after open_webui_watchdog_down_grace_sec of
 # failed /ready probes and alerts through Pushover when credentials are set.
@@ -95,6 +96,7 @@
         group: root
         mode: "0600"
       no_log: true
+      diff: false
 
     - name: Template Open WebUI watchdog service
       ansible.builtin.template:

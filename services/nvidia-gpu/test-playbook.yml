@@ -396,7 +396,8 @@
     - name: Display Open WebUI web search configuration status
       ansible.builtin.debug:
         msg: >-
-          Open WebUI Web Search configuration: {{ 'OK - Configured correctly' if open_webui_web_search_config_result.rc is defined and open_webui_web_search_config_result.rc == 0 else 'Not properly configured' }}
+          Open WebUI Web Search configuration:
+          {{ 'OK - Configured correctly' if open_webui_web_search_config_result.rc | default(1) == 0 else 'Not properly configured' }}
       when:
         - install_open_webui is defined and install_open_webui | bool
         - open_webui_result.rc is defined and open_webui_result.rc == 0
