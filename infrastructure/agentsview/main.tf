@@ -61,6 +61,7 @@ module "agentsview_pilot" {
   lxc_hostname     = "agentsview-pilot"
   lxc_target_node  = "imac-pro-pve"
   lxc_storage_pool = "imac-pro-lvm"
+  lxc_os_template  = "synology1:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
   lxc_rootfs_size  = "16G"
   lxc_cores        = 6
   lxc_memory       = "16384"

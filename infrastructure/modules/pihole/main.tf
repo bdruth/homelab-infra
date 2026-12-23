@@ -20,6 +20,7 @@ module "pihole_lxc" {
   lxc_gw_addr      = var.gw_addr
   lxc_target_node  = var.target_node
   lxc_storage_pool = var.storage_pool
+  lxc_os_template  = var.os_template
   ssh_public_keys  = var.ssh_public_keys
   lxc_onboot       = true
   lxc_rootfs_size  = "8G"

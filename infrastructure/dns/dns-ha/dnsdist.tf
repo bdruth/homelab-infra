@@ -13,19 +13,18 @@
 ## Each node points its boot-window resolver at a different Pi-hole so the pair
 ## has no common dependency before dnsdist binds :53.
 module "dns_ha_lxc_1" {
-  source         = "../../modules/lxc"
-  lxc_hostname   = "dns-ha-1"
-  lxc_ip_addr    = var.dns_ip_addr_1
-  lxc_gw_addr    = var.gw_addr
-  lxc_memory     = "512"
-  lxc_swap       = "0"
-  lxc_onboot     = true
-  lxc_hwaddr     = "BC:24:11:27:F6:83"
-  lxc_nameserver = "127.0.0.1 192.168.7.2"
-  ## The module default installs only the RSA key. CI authenticates with the
-  ## ed25519 key, which the original dns-ha container has from an out-of-band
-  ## step -- so a freshly built node is unreachable from CI without this.
-  ## Every other stack (pihole, wakapi, matterbridge) already passes it.
+  source           = "../../modules/lxc"
+  lxc_hostname     = "dns-ha-1"
+  lxc_target_node  = "proxmox-main"
+  lxc_storage_pool = "local"
+  lxc_os_template  = local.lxc_os_template
+  lxc_ip_addr      = var.dns_ip_addr_1
+  lxc_gw_addr      = var.gw_addr
+  lxc_memory       = "512"
+  lxc_swap         = "0"
+  lxc_onboot       = true
+  lxc_hwaddr       = "BC:24:11:27:F6:83"
+  lxc_nameserver   = "127.0.0.1 192.168.7.2"
   ## ssh_public_keys is ForceNew -- changing it destroys and recreates the
   ## container. Treat edits to this value as a rolling rebuild of the pair, one
   ## node at a time, never both in a single apply.
@@ -37,6 +36,7 @@ module "dns_ha_lxc_2" {
   lxc_hostname     = "dns-ha-2"
   lxc_target_node  = "imac-pro-pve"
   lxc_storage_pool = "synology1"
+  lxc_os_template  = local.lxc_os_template
   lxc_ip_addr      = var.dns_ip_addr_2
   lxc_gw_addr      = var.gw_addr
   lxc_memory       = "512"
@@ -48,6 +48,8 @@ module "dns_ha_lxc_2" {
 }
 
 locals {
+  lxc_os_template = "synology1:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+
   ## Node 1 takes the VIP at priority 150, node 2 backs it up at 100. Both run
   ## keepalived in BACKUP state with nopreempt, so whichever node holds the VIP
   ## keeps it until it actually fails -- see keepalived.conf.j2. The health check carries

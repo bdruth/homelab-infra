@@ -8,6 +8,7 @@ module "pihole" {
   install_backup_crontab = var.install_backup_crontab
   target_node            = var.pihole_target_node
   storage_pool           = var.pihole_storage_pool
+  os_template            = "synology1:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
 }
 
 output "pihole_ip" {

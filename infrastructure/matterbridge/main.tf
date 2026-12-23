@@ -1,11 +1,14 @@
 module "matterbridge_lxc" {
-  source          = "../modules/lxc"
-  lxc_hostname    = "matterbridge"
-  lxc_ip_addr     = var.matterbridge_ip_addr
-  lxc_gw_addr     = var.gw_addr
-  lxc_memory      = "1024"
-  lxc_onboot      = true
-  ssh_public_keys = var.ssh_public_keys
+  source           = "../modules/lxc"
+  lxc_target_node  = "proxmox-main"
+  lxc_storage_pool = "local"
+  lxc_os_template  = "synology1:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+  lxc_hostname     = "matterbridge"
+  lxc_ip_addr      = var.matterbridge_ip_addr
+  lxc_gw_addr      = var.gw_addr
+  lxc_memory       = "1024"
+  lxc_onboot       = true
+  ssh_public_keys  = var.ssh_public_keys
   lxc_mountpoints = [
     {
       mp      = "/opt/matterbridge"

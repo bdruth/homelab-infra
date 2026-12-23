@@ -48,7 +48,7 @@ resource "proxmox_lxc" "container" {
     size      = var.lxc_rootfs_size
   }
 
-  ostemplate      = "synology1:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+  ostemplate      = var.lxc_os_template
   password        = random_password.root_password.result
   ssh_public_keys = var.ssh_public_keys
   start           = true

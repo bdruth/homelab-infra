@@ -22,7 +22,7 @@ variable "lxc_hostname" {
 variable "lxc_target_node" {
   description = "Proxmox node hosting the container"
   type        = string
-  default     = "proxmox-main"
+  nullable    = false
 }
 
 variable "lxc_cores" {
@@ -57,13 +57,19 @@ variable "lxc_swap" {
 variable "ssh_public_keys" {
   description = "SSH public key(s) to install in LXC"
   type        = string
-  default     = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDDksBMkSWfRLuTAS30E/ZtzY74laZMxa7F6RGyDEJfObQaAyuf1FAmIdTEVgwDJ8gDqtUTy7tDv6reSqGyXNKmEgoNOBdJ4RXPAobZSXX6X2PsgNXd/mrZqHcc/RN4wkJpHmgLoj2ZJuE30Ld0/csP98GeusGREznCEhzuQ3a8N/YVkUtz1lgYKW7yWf5XKD1s/IQBwGmI4eA4I7EkljXtEFIqlEXF4zXNPRpSh+iND++zKdSFZ+ve7ZxWlTlwUCyn5wMRLYNWc+jk84ViX/mQr++dPihC/PVg58UwYK74w1pMfqrrZaHGPuKC64x3x3P1ytblEd752r82iAHTNL8R"
+  nullable    = false
 }
 
 variable "lxc_storage_pool" {
   description = "LXC storage pool to use for containers"
   type        = string
-  default     = "local"
+  nullable    = false
+}
+
+variable "lxc_os_template" {
+  description = "Proxmox volume ID for the container OS template"
+  type        = string
+  nullable    = false
 }
 
 variable "lxc_onboot" {

@@ -11,13 +11,15 @@ variable "pihole_ip" {
 variable "pihole_target_node" {
   description = "Proxmox node for this Pi-hole container"
   type        = string
-  default     = null
+  default     = "proxmox-main"
+  nullable    = false
 }
 
 variable "pihole_storage_pool" {
   description = "Proxmox storage for this Pi-hole container's root disk"
   type        = string
-  default     = null
+  default     = "local"
+  nullable    = false
 }
 
 variable "ssh_priv_key_path" {

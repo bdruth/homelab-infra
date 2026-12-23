@@ -4,7 +4,7 @@ variable "gw_addr" {
 }
 
 variable "ups_monitoring_ip_addr" {
-  description = "IP addr for DNS HA node"
+  description = "IP address for the ups-monitoring container"
   type        = string
 }
 
