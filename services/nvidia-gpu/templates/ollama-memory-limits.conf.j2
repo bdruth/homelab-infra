@@ -1,0 +1,6 @@
+[Service]
+Environment="OLLAMA_MAX_LOADED_MODELS={{ ollama_memory_limits.max_loaded_models }}"
+Environment="OLLAMA_CONTEXT_LENGTH={{ ollama_memory_limits.context_length }}"
+MemoryHigh={{ ollama_memory_limits.memory_high }}
+MemoryMax={{ ollama_memory_limits.memory_max }}
+OOMScoreAdjust={{ ollama_memory_limits.oom_score_adjust }}

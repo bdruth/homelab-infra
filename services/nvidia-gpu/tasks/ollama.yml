@@ -1,6 +1,30 @@
 ---
 # NVIDIA GPU Ollama Installation Tasks
 
+- name: Configure Ollama memory limits for this host
+  when:
+    - install_ollama | bool
+    - ollama_memory_limits is defined
+  tags:
+    - ollama_memory_limits
+  block:
+    - name: Create the Ollama systemd drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/ollama.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the Ollama memory limits drop-in
+      ansible.builtin.template:
+        src: ollama-memory-limits.conf.j2
+        dest: /etc/systemd/system/ollama.service.d/90-memory-limits.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
 # check_mode: false so --check sees what's installed; the command is
 # read-only and rc != 0 means not installed.
 - name: Check if Ollama is already installed
