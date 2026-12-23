@@ -8,6 +8,7 @@ Type=simple
 Restart=always
 RestartSec=10
 WorkingDirectory={{ copilot_api_install_dir }}
+LoadCredential=github.env:{{ copilot_api_install_dir }}/github.env
 {% if copilot_api_registry_token | default('') | length > 0 %}
 Environment="DOCKER_CONFIG={{ copilot_api_install_dir }}/.docker"
 Environment="REGISTRY_AUTH_FILE={{ copilot_api_install_dir }}/.docker/config.json"
@@ -17,7 +18,7 @@ ExecStartPre=-/usr/bin/docker rm copilot-api
 ExecStartPre=-/usr/bin/docker pull {{ copilot_api_image }}:{{ copilot_api_image_tag }}
 ExecStart=/usr/bin/docker run --name copilot-api \
   -v {{ copilot_api_install_dir }}/data:/root/.local/share/copilot-api \
-  -e GH_TOKEN={{ copilot_api_github_token }} \
+  --env-file %d/github.env \
   -p {{ copilot_api_port }}:4141 \
   {{ copilot_api_image }}:{{ copilot_api_image_tag }} \
   start --port 4141 \

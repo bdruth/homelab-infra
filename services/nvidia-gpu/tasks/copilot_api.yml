@@ -41,6 +41,24 @@
   when: copilot_api_registry_token | default('') | length > 0
   no_log: true
 
+- name: Validate the Copilot API GitHub credential format
+  ansible.builtin.assert:
+    that:
+      - copilot_api_github_token is string
+      - copilot_api_github_token is match('[^\\r\\n\\x00]*\\Z')
+  no_log: true
+
+- name: Write the Copilot API GitHub credential file
+  ansible.builtin.copy:
+    dest: "{{ copilot_api_install_dir }}/github.env"
+    owner: root
+    group: root
+    mode: "0600"
+    content: "GH_TOKEN={{ copilot_api_github_token }}\n"
+  diff: false
+  no_log: true
+  notify: Restart Copilot API service
+
 - name: Create systemd service for Copilot API
   ansible.builtin.template:
     src: copilot-api.service.j2
