@@ -16,18 +16,21 @@
   become: true
   vars:
     install_wakapi: true
-    wakapi_public_url: "http://{{ ansible_default_ipv4.address }}:3000"
   roles:
     - wakapi
 
   post_tasks:
-    - name: Verify wakapi is running
+    - name: Verify the configured Wakapi health endpoint
       ansible.builtin.uri:
-        url: "{{ wakapi_public_url }}"
+        url: "{{ wakapi_public_url | regex_replace('/+$', '') }}/api/health"
         method: GET
         status_code: 200
+        follow_redirects: none
+      register: wakapi_health
+      until: wakapi_health.status == 200
       retries: 5
       delay: 10
+      check_mode: false
 
     - name: Display wakapi URL
       ansible.builtin.debug:
