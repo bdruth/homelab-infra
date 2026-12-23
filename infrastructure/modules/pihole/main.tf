@@ -6,10 +6,6 @@ terraform {
       source  = "hashicorp/http"
       version = ">= 3.5.0"
     }
-    null = {
-      source  = "hashicorp/null"
-      version = ">= 3.2.4"
-    }
   }
 }
 
@@ -40,11 +36,29 @@ data "http" "pihole_latest_release" {
 }
 
 locals {
-  pihole_latest_release = jsondecode(data.http.pihole_latest_release.response_body).name
-  install_backup        = var.install_backup_crontab ? "-e '{\"install_backup_crontab\": true}'" : ""
+  pihole_latest_release     = jsondecode(data.http.pihole_latest_release.response_body).name
+  install_backup_extra_vars = "{\"install_backup_crontab\": true}"
+  install_backup            = var.install_backup_crontab ? "-e '${local.install_backup_extra_vars}'" : ""
+  install_backup_arguments  = var.install_backup_crontab ? ["-e", local.install_backup_extra_vars] : []
+  ansible_python_arguments  = ["-e", "ansible_python_interpreter=/usr/bin/python3"]
 }
 
-resource "null_resource" "run_ansible_playbook" {
+moved {
+  from = null_resource.run_ansible_playbook
+  to   = module.install_pihole.null_resource.playbook
+}
+
+module "install_pihole" {
+  source               = "../ansible-provision"
+  host                 = module.pihole_lxc.lxc_ip_addr
+  ssh_private_key_path = var.ssh_priv_key_path
+  working_directory    = path.module
+  ansible_arguments = concat(
+    local.ansible_python_arguments,
+    local.install_backup_arguments,
+    ["../../../services/pihole/main.yml"],
+  )
+
   # No trigger on the S3 teleporter backup: blue's backup cron re-uploads it
   # every 15 minutes, so its ETag changed on every deploy and re-provisioned
   # both nodes each time, while the playbook's restore step is disabled anyway.
@@ -54,29 +68,23 @@ resource "null_resource" "run_ansible_playbook" {
     ansible_changes  = sha1(join("", [for f in sort(fileset("${path.module}/../../../services/pihole", "**")) : filesha1("${path.module}/../../../services/pihole/${f}")]))
     install_backup   = local.install_backup
   }
-
-  provisioner "local-exec" {
-    command     = "until nc -zv ${module.pihole_lxc.lxc_ip_addr} 22; do echo 'Waiting for SSH to be available...'; sleep 5; done"
-    working_dir = path.module
-  }
-  provisioner "local-exec" {
-    command     = "bash ../../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.pihole_lxc.lxc_ip_addr},' -u root -e 'ansible_python_interpreter=/usr/bin/python3' ${local.install_backup} ../../../services/pihole/main.yml"
-    working_dir = path.module
-  }
 }
 
-resource "null_resource" "run_ansible_maintenance_tag" {
-  # triggers = {
-  #   always_run = "${timestamp()}"
-  # }
-  depends_on = [null_resource.run_ansible_playbook]
+moved {
+  from = null_resource.run_ansible_maintenance_tag
+  to   = module.maintain_pihole.null_resource.playbook
+}
 
-  provisioner "local-exec" {
-    command     = "until nc -zv ${module.pihole_lxc.lxc_ip_addr} 22; do echo 'Waiting for SSH to be available...'; sleep 5; done"
-    working_dir = path.module
-  }
-  provisioner "local-exec" {
-    command     = "bash ../../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.pihole_lxc.lxc_ip_addr},' -u root ${local.install_backup} -e 'ansible_python_interpreter=/usr/bin/python3' ../../../services/pihole/main.yml --tags maintenance"
-    working_dir = path.module
-  }
+module "maintain_pihole" {
+  source               = "../ansible-provision"
+  host                 = module.pihole_lxc.lxc_ip_addr
+  ssh_private_key_path = var.ssh_priv_key_path
+  working_directory    = path.module
+  ansible_arguments = concat(
+    local.install_backup_arguments,
+    local.ansible_python_arguments,
+    ["../../../services/pihole/main.yml", "--tags", "maintenance"],
+  )
+
+  depends_on = [module.install_pihole]
 }

@@ -22,19 +22,24 @@ module "matterbridge_lxc" {
   lxc_nameserver = "192.168.7.3"
 }
 
-resource "null_resource" "run_ansible_playbook" {
+moved {
+  from = null_resource.run_ansible_playbook
+  to   = module.matterbridge_provision.null_resource.playbook
+}
+
+module "matterbridge_provision" {
+  source               = "../modules/ansible-provision"
+  host                 = module.matterbridge_lxc.lxc_ip_addr
+  ssh_private_key_path = var.ssh_priv_key_path
+  working_directory    = path.module
+  ansible_arguments = [
+    "-e", "ansible_python_interpreter=/usr/bin/python3",
+    "../../services/matterbridge/main.yml",
+  ]
+
   triggers = {
     container_change = module.matterbridge_lxc.lxc_id
     ansible_changes  = sha1(join("", [for f in sort(fileset("${path.module}/../../services/matterbridge", "**")) : filesha1("${path.module}/../../services/matterbridge/${f}")]))
-  }
-
-  provisioner "local-exec" {
-    command     = "until nc -zv ${module.matterbridge_lxc.lxc_ip_addr} 22; do echo 'Waiting for SSH to be available...'; sleep 5; done"
-    working_dir = path.module
-  }
-  provisioner "local-exec" {
-    command     = "bash ../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.matterbridge_lxc.lxc_ip_addr},' -u root -e 'ansible_python_interpreter=/usr/bin/python3' ../../services/matterbridge/main.yml"
-    working_dir = path.module
   }
 }
 

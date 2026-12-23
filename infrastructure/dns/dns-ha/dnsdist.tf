@@ -78,52 +78,72 @@ locals {
     data.terraform_remote_state.pihole_blue.outputs.pihole_ip,
     data.terraform_remote_state.pihole_green.outputs.pihole_ip
   ]
+
+  dnsdist_arguments = [
+    "../../../services/dnsdist/main.yml",
+    "-e", jsonencode({ dns_ip_addrs = local.dns_ip_addrs }),
+  ]
 }
 
-resource "null_resource" "install_dnsdist_1" {
+moved {
+  from = null_resource.install_dnsdist_1
+  to   = module.install_dnsdist_1.null_resource.playbook
+}
+
+module "install_dnsdist_1" {
+  source               = "../../modules/ansible-provision"
+  host                 = module.dns_ha_lxc_1.lxc_ip_addr
+  ssh_private_key_path = var.ssh_priv_key_path
+  working_directory    = path.module
+  ansible_arguments = concat(
+    local.dnsdist_arguments,
+    [
+      "-e", local.vrrp_node_1,
+      "-e", "dnsdist_graylog_tcp_forwarding=true",
+      "-e", "ansible_python_interpreter=/usr/bin/python3",
+    ],
+  )
+
   triggers = {
     ansible_changes  = sha1(join("", [for f in sort(fileset("${path.module}/../../../services/dnsdist", "**")) : filesha1("${path.module}/../../../services/dnsdist/${f}")]))
     container_change = module.dns_ha_lxc_1.lxc_id
     dns_ip_addrs     = jsonencode(local.dns_ip_addrs)
     vrrp             = local.vrrp_node_1
   }
-
-  provisioner "local-exec" {
-    command     = "until nc -zv ${module.dns_ha_lxc_1.lxc_ip_addr} 22; do echo 'Waiting for SSH to be available...'; sleep 5; done"
-    working_dir = path.module
-  }
-  provisioner "local-exec" {
-    command     = "bash ../../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.dns_ha_lxc_1.lxc_ip_addr},' -u root ../../../services/dnsdist/main.yml -e '{\"dns_ip_addrs\":${jsonencode(local.dns_ip_addrs)}}' -e '${local.vrrp_node_1}' -e 'dnsdist_graylog_tcp_forwarding=true' -e 'ansible_python_interpreter=/usr/bin/python3'"
-    working_dir = path.module
-  }
 }
 
-resource "null_resource" "install_dnsdist_2" {
+moved {
+  from = null_resource.install_dnsdist_2
+  to   = module.install_dnsdist_2.null_resource.playbook
+}
+
+module "install_dnsdist_2" {
+  source               = "../../modules/ansible-provision"
+  host                 = module.dns_ha_lxc_2.lxc_ip_addr
+  ssh_private_key_path = var.ssh_priv_key_path
+  working_directory    = path.module
+  ansible_arguments = concat(
+    local.dnsdist_arguments,
+    [
+      "-e", local.vrrp_node_2,
+      "-e", "dnsdist_graylog_tcp_forwarding=true",
+      "-e", "ansible_python_interpreter=/usr/bin/python3",
+    ],
+  )
+
   ## Serialized behind node 1. Terraform runs provisioners in parallel by
   ## default, and concurrent ansible-playbook invocations race on the shared
   ## pkgx venv (observed: "No such file or directory:
   ## /root/.pkgx/ansible.com/v2.21.2/venv/bin/python").
   ##
-  ## Serialization is also the safer rollout: a dnsdist config change applied
-  ## to every resolver at once would take them all down together. Chained, the
-  ## new nodes converge first and a failure aborts the apply before the live
-  ## node at .3 is touched.
-  depends_on = [null_resource.install_dnsdist_1]
+  ## Serializing the playbooks also lets the other resolver serve during rollout.
+  depends_on = [module.install_dnsdist_1]
 
   triggers = {
     ansible_changes  = sha1(join("", [for f in sort(fileset("${path.module}/../../../services/dnsdist", "**")) : filesha1("${path.module}/../../../services/dnsdist/${f}")]))
     container_change = module.dns_ha_lxc_2.lxc_id
     dns_ip_addrs     = jsonencode(local.dns_ip_addrs)
     vrrp             = local.vrrp_node_2
-  }
-
-  provisioner "local-exec" {
-    command     = "until nc -zv ${module.dns_ha_lxc_2.lxc_ip_addr} 22; do echo 'Waiting for SSH to be available...'; sleep 5; done"
-    working_dir = path.module
-  }
-  provisioner "local-exec" {
-    command     = "bash ../../ansible-provision.sh '${var.ssh_priv_key_path}' -i '${module.dns_ha_lxc_2.lxc_ip_addr},' -u root ../../../services/dnsdist/main.yml -e '{\"dns_ip_addrs\":${jsonencode(local.dns_ip_addrs)}}' -e '${local.vrrp_node_2}' -e 'dnsdist_graylog_tcp_forwarding=true' -e 'ansible_python_interpreter=/usr/bin/python3'"
-    working_dir = path.module
   }
 }
 
