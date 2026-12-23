@@ -1,0 +1,14 @@
+# Include in the AppFlowy server alongside the existing /api location.
+location = /api/workspace/v2/published/@NAMESPACE@/@PUBLISH_NAME@/snapshot {
+    set $snapshot_reader http://appflowy-publish:8080;
+    proxy_pass $snapshot_reader;
+    proxy_pass_request_headers off;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 12s;
+    proxy_cache off;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Cache-Control "no-store" always;
+    proxy_hide_header Cache-Control;
+}

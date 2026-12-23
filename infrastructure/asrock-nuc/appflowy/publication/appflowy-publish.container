@@ -1,0 +1,27 @@
+[Unit]
+Description=AppFlowy published document reader (read-only)
+After=appflowy-boot.service network-online.target
+Wants=appflowy-boot.service network-online.target
+
+[Container]
+Image=docker.io/library/nginx@sha256:9aa9949a8f50829ed3e3f5e14c95afd99caa00b0b5a5444ded23aca599458add
+Pull=never
+ContainerName=appflowy-publish
+Network=appflowy-cloud_default
+Volume=/opt/appflowy-publish:/site:ro
+ReadOnly=true
+ReadOnlyTmpfs=true
+User=101:101
+NoNewPrivileges=true
+DropCapability=all
+Entrypoint=/usr/sbin/nginx
+Exec=-c /site/nginx.conf -g "daemon off;"
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=30s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=multi-user.target

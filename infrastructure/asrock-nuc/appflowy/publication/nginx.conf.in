@@ -1,0 +1,44 @@
+load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+worker_processes 1;
+events { worker_connections 128; }
+http {
+    js_import publication from /site/serve.js;
+    access_log off;
+    client_body_temp_path /tmp/body;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+    resolver @CONTAINER_DNS@ ipv6=off valid=10s;
+    resolver_timeout 3s;
+    server {
+        listen 8080;
+        server_tokens off;
+        client_max_body_size 1k;
+        subrequest_output_buffer_size 64k;
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 4s;
+        set $backend http://appflowy_cloud:8000;
+
+        location = /api/workspace/v2/published/@NAMESPACE@/@PUBLISH_NAME@/snapshot {
+            set $snapshot_published_at "@PUBLISHED_AT@";
+            set $snapshot_last_edited "@LAST_EDITED@";
+            js_content publication.snapshot;
+        }
+
+        location = /_status {
+            internal;
+            proxy_pass $backend/api/workspace/v1/published-info/@VIEW_ID@;
+        }
+        location = /_metadata {
+            internal;
+            proxy_pass $backend/api/workspace/v1/published/@NAMESPACE@/@PUBLISH_NAME@;
+        }
+        location / { return 404; }
+    }
+}
