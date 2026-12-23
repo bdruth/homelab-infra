@@ -1,48 +1,59 @@
 ---
-# Test tasks for NATS
-
-- name: Wait for NATS deployment to be ready
-  kubernetes.core.k8s_info:
-    api_version: apps/v1
-    kind: Deployment
-    name: "{{ release_name }}"
-    namespace: "{{ nats_namespace }}"
-    wait: true
-    wait_condition:
-      type: Available
-      status: "True"
-    wait_timeout: 300
-
-- name: Verify NATS service is available
-  kubernetes.core.k8s_info:
-    api_version: v1
-    kind: Service
-    name: "{{ release_name }}"
-    namespace: "{{ nats_namespace }}"
-  register: nats_service
-
-- name: Display NATS service information
-  ansible.builtin.debug:
-    msg: "NATS service available at {{ nats_service.resources[0].spec.clusterIP }}:{{ nats_service.resources[0].spec.ports[0].port }}"
-
-- name: Verify NATS StatefulSet is ready (if JetStream enabled)
+- name: Wait for the NATS StatefulSet to be ready
   kubernetes.core.k8s_info:
     api_version: apps/v1
     kind: StatefulSet
-    name: "{{ release_name }}"
-    namespace: "{{ nats_namespace }}"
+    name: "{{ nats_check_release }}"
+    namespace: "{{ nats_check_namespace }}"
   register: nats_statefulset
-  when: nats_chart_values.nats.jetstream.enabled | default(false)
+  until: >-
+    nats_statefulset.resources | length == 1 and
+    (nats_statefulset.resources[0].spec.replicas | default(1) | int) > 0 and
+    (nats_statefulset.resources[0].status.observedGeneration | default(0) | int)
+      == (nats_statefulset.resources[0].metadata.generation | int) and
+    (nats_statefulset.resources[0].status.readyReplicas | default(0) | int)
+      == (nats_statefulset.resources[0].spec.replicas | default(1) | int)
+  retries: 12
+  delay: 5
 
-- name: Check NATS pod status
+- name: Read the NATS client Service
   kubernetes.core.k8s_info:
     api_version: v1
-    kind: Pod
-    namespace: "{{ nats_namespace }}"
-    label_selectors:
-      - "app.kubernetes.io/name=nats"
-  register: nats_pods
+    kind: Service
+    name: "{{ nats_check_release }}"
+    namespace: "{{ nats_check_namespace }}"
+  register: nats_client_service
 
-- name: Display NATS pod status
-  ansible.builtin.debug:
-    msg: "NATS pods: {{ nats_pods.resources | length }} running"
+- name: Verify the Service exposes the NATS client port
+  ansible.builtin.assert:
+    that:
+      - >-
+        nats_client_service.resources | length == 1 and
+        (nats_client_service.resources[0].spec.ports | selectattr('name', 'equalto', 'nats') | list | length) == 1
+    fail_msg: "Service {{ nats_check_namespace }}/{{ nats_check_release }} lacks its NATS client port."
+    quiet: true
+
+- name: Wait for a ready NATS client endpoint
+  kubernetes.core.k8s_info:
+    api_version: discovery.k8s.io/v1
+    kind: EndpointSlice
+    namespace: "{{ nats_check_namespace }}"
+    label_selectors:
+      - "kubernetes.io/service-name={{ nats_check_release }}"
+  register: nats_client_endpoints
+  vars:
+    nats_client_ready: >-
+      {%- set result = namespace(ready=false) -%}
+      {%- for slice in nats_client_endpoints.resources -%}
+        {%- if slice.ports | default([]) | selectattr('name', 'equalto', 'nats') | list | length > 0 -%}
+          {%- for endpoint in slice.endpoints | default([]) -%}
+            {%- if (endpoint.conditions.ready | default(false)) and not (endpoint.conditions.terminating | default(false)) -%}
+              {%- set result.ready = true -%}
+            {%- endif -%}
+          {%- endfor -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ result.ready }}
+  until: nats_client_ready | bool
+  retries: 12
+  delay: 5

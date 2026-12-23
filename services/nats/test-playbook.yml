@@ -11,7 +11,7 @@
       when: "'nats' in hostvars[inventory_hostname].get('host_roles', [])"
       changed_when: false
 
-- name: Validate NATS deployment
+- name: Deploy and validate NATS
   hosts: nats_hosts
   become: true
   gather_facts: true
@@ -19,4 +19,7 @@
     - nats
   tasks:
     - name: Import NATS test tasks
-      ansible.builtin.import_tasks: "tasks/test.yml"
+      ansible.builtin.import_tasks: tasks/test.yml
+      vars:
+        nats_check_release: "{{ release_name }}"
+        nats_check_namespace: "{{ nats_namespace }}"

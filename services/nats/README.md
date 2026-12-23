@@ -90,8 +90,11 @@ nats_chart_values:
 # Deploy NATS standalone
 ./services-pkgx-deploy.sh nats/main.yml
 
-# Test NATS deployment
+# Deploy and wait for readiness
 ./services-pkgx-deploy.sh nats/test-playbook.yml
+
+# Check the running release without deploying
+./services-pkgx-deploy.sh nats/check-playbook.yml
 ```
 
 ### Integration with Fission
@@ -118,12 +121,9 @@ After deployment, NATS is accessible at:
 
 ## Testing
 
-The role includes comprehensive testing:
-
-- Verifies NATS deployment readiness
-- Checks service availability
-- Validates JetStream StatefulSet (if enabled)
-- Reports pod status and connection details
+Both validation entry points check that the NATS StatefulSet is ready and that
+its Service has a ready endpoint on the named NATS client port. The read-only
+entry point uses the same Kubernetes checks without running the deployment role.
 
 ## Architecture
 
@@ -157,7 +157,7 @@ kubectl get pods -n nats-system
 
 ### View NATS logs
 ```bash
-kubectl logs -n nats-system deployment/nats
+kubectl logs -n nats-system statefulset/nats -c nats
 ```
 
 ### Test NATS connectivity
