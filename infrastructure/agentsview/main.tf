@@ -74,7 +74,7 @@ module "agentsview_pilot" {
   lxc_mountpoints = [
     {
       mp        = "/data"
-      size      = "80G"
+      size      = "120G"
       slot      = "0"
       key       = "0"
       storage   = "imac-pro-lvm"
