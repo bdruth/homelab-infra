@@ -1,0 +1,8 @@
+[Unit]
+Description=Report failure of NAS backup publisher %i
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=45s
+ExecStart=/bin/sh /usr/local/libexec/homelab-nas-publisher-alert %i
