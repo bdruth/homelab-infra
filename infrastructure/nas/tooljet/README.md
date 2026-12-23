@@ -35,9 +35,21 @@ the same database, with 534 migration records on both boots.
 ## Restore acceptance
 
 Restore both `tooljet` and `tooljet_db` and their PostgreSQL role definitions
-in isolation. Keep the role export private. Run the rehearsed bridge migration
-before the candidate. Compare app and workspace data, queries, sources, and
-their relationships against the checkpoint. The candidate's data migration
+in isolation. Keep the role export private. The direct upgrade from `3.2.2-ce`
+failed because a migration expected `group_permissions`. The archive rehearsal
+ran `3.16.33-ce-lts` first, then ran the candidate's migrations with a temporary
+copy of `1771788082006-CreateCustomPageType.js` in the migration container. The
+copy adds `IF NOT EXISTS` to `ALTER TYPE "page_type_enum" ADD VALUE 'custom'`
+because the bridge already supplies that enum value. The final app boot uses
+the stock image. The archived database advanced from 161 to 319 to 533
+migration records, and stock startup left that count at 533.
+
+Compare app and workspace data, queries, sources, and their relationships
+against the checkpoint. The bridge migration
+`1714626631309-CreateSampleDataSourceToExistingWorkspace.js` adds one global
+PostgreSQL source named `Sample data source` for each existing organization.
+Compare source membership per organization and investigate any extra or
+missing source. The candidate's data migration
 `BackfillEmptyConfirmationMessageOnDataQueries` fills a missing
 `confirmationMessage` with an empty string. Compare that specific transformation
 for each affected query and investigate every other option or source change.
