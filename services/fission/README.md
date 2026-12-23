@@ -111,9 +111,14 @@ the Fission chart version. The CLI version is configured independently.
 
 On GTi, the Fission router remains a LoadBalancer service with NodePort 31091.
 The role uses a Helm post-renderer to preserve the port when the chart omits it
-for LoadBalancer services. With the chart's NetworkPolicies enabled, the
-configured `fission_internal_router_client` allows the scraper connector in the
-default namespace to reach the internal router on TCP 8889.
+for LoadBalancer services and retain chart-generated webhook TLS across upgrades.
+Helm 3 uses the executable path. Helm 4 calls the same executable through a
+named plugin and requires the `kubernetes.core` version pinned in
+`requirements.yml`.
+
+With the chart's NetworkPolicies enabled, `fission_internal_router_client`
+allows the scraper connector in the default namespace to reach the internal
+router on TCP 8889.
 
 ## Usage Example
 
