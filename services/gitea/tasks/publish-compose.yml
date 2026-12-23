@@ -1,0 +1,84 @@
+---
+- name: Render the candidate Gitea Compose file
+  ansible.builtin.set_fact:
+    gitea_compose_candidate: "{{ lookup('ansible.builtin.template', 'gitea-docker-compose.yml.j2') }}"
+  no_log: true
+
+- name: Validate Compose syntax and resolve the candidate configuration
+  ansible.builtin.command:
+    argv: "{{ [docker_cmd, 'compose', '--project-directory', gitea_compose_dir, '-f', '-', 'config', '--format', 'json'] }}"
+    stdin: "{{ gitea_compose_candidate }}"
+    stdin_add_newline: false
+  register: gitea_resolved_compose
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Read the Compose services and PostgreSQL mounts
+  ansible.builtin.set_fact:
+    gitea_candidate_services: "{{ (gitea_resolved_compose.stdout | from_json).services }}"
+  no_log: true
+
+- name: Require the approved Gitea and PostgreSQL images
+  ansible.builtin.assert:
+    that:
+      - gitea_candidate_services.keys() | sort == ['postgres', 'server']
+      - gitea_candidate_services.server.image == gitea_approved_server_image
+      - gitea_candidate_services.postgres.image == gitea_approved_postgres_image
+      - gitea_candidate_services.server.build is not defined
+      - gitea_candidate_services.postgres.build is not defined
+    fail_msg: The candidate Compose file does not use the approved Gitea and PostgreSQL image pins.
+
+- name: Require the approved PostgreSQL data layout
+  ansible.builtin.assert:
+    that:
+      - gitea_postgres_mounts | length == 2
+      - gitea_postgres_mounts | map(attribute='target') | sort == ['/var/lib/postgresql', '/var/lib/postgresql/data']
+      - gitea_postgres_mounts | selectattr('type', 'equalto', 'bind') | selectattr('source', 'equalto', postgres_data_dir) | length == 2
+      - gitea_postgres_mounts | selectattr('read_only', 'defined') | selectattr('read_only') | length == 0
+      - gitea_candidate_services.postgres.environment.PGDATA is not defined
+      - gitea_candidate_services.postgres.environment.PG_MAJOR is not defined
+    fail_msg: The candidate Compose file changes the approved PostgreSQL bind mounts or image data layout.
+  vars:
+    gitea_postgres_mounts: "{{ gitea_candidate_services.postgres.volumes | default([]) }}"
+
+- name: Check the PostgreSQL data directory
+  ansible.builtin.stat:
+    path: "{{ postgres_data_dir }}"
+  register: gitea_postgres_data
+
+- name: Verify the PostgreSQL major version for an existing database
+  when: gitea_postgres_data.stat.exists
+  block:
+    - name: Require a PostgreSQL data directory
+      ansible.builtin.assert:
+        that: gitea_postgres_data.stat.isdir
+        fail_msg: The approved PostgreSQL data path is not a directory.
+
+    - name: Check whether PostgreSQL data is already present
+      ansible.builtin.find:
+        paths: "{{ postgres_data_dir }}"
+        file_type: any
+        hidden: true
+      register: gitea_existing_postgres_data
+
+    # PostgreSQL 18's official image stores PGDATA under <major>/docker.
+    - name: Read the existing database major version
+      ansible.builtin.slurp:
+        src: "{{ postgres_data_dir }}/{{ gitea_approved_postgres_major }}/docker/PG_VERSION"
+      register: gitea_database_version
+      when: gitea_existing_postgres_data.matched > 0
+
+    - name: Require a compatible existing PostgreSQL database
+      ansible.builtin.assert:
+        that: (gitea_database_version.content | b64decode | trim) == gitea_approved_postgres_major
+        fail_msg: The existing PostgreSQL database major version does not match the approved image.
+      when: gitea_existing_postgres_data.matched > 0
+
+- name: Publish the validated Gitea Compose file
+  ansible.builtin.copy:
+    content: "{{ gitea_compose_candidate }}"
+    dest: "{{ gitea_compose_dir }}/docker-compose.yml"
+    mode: "0600"
+  diff: false
+  no_log: true
