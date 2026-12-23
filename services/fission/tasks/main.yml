@@ -72,8 +72,21 @@
                   or fission_webhook_values.crtPEM | default('')
                   or fission_webhook_values.keyPEM | default('')) }}
     fission_use_post_renderer: "{{ fission_pin_router_port | bool or fission_preserve_webhook_tls | bool }}"
+    fission_helm_binary: /snap/bin/microk8s.helm
+    fission_use_helm4_renderer: >-
+      {{ fission_use_post_renderer | bool and fission_helm_version.stdout is match('^v?4[.]') }}
     fission_router_post_renderer: /usr/local/bin/fission-pin-router-service
+    fission_helm_plugins: /usr/local/lib/fission/helm-plugins
   block:
+    - name: Detect the MicroK8s Helm major version for post-rendering
+      ansible.builtin.command:
+        argv: ["{{ fission_helm_binary }}", version, --short]
+      register: fission_helm_version
+      changed_when: false
+      failed_when: fission_helm_version.rc != 0 or fission_helm_version.stdout is not match('^v?[34][.]')
+      check_mode: false
+      when: fission_use_post_renderer | bool
+
     - name: Install the Fission Helm post-renderer
       ansible.builtin.template:
         src: pin-router-service.py.j2
@@ -82,6 +95,25 @@
         group: root
         mode: '0755'
       when: fission_use_post_renderer | bool
+
+    - name: Install the Helm 4 post-renderer plugin metadata
+      when: fission_use_helm4_renderer | bool
+      block:
+        - name: Create the Fission Helm plugin directory
+          ansible.builtin.file:
+            path: "{{ fission_helm_plugins }}/fission-pin-router-service"
+            state: directory
+            owner: root
+            group: root
+            mode: '0755'
+
+        - name: Register the Fission renderer as a Helm 4 plugin
+          ansible.builtin.template:
+            src: helm-post-renderer-plugin.yaml.j2
+            dest: "{{ fission_helm_plugins }}/fission-pin-router-service/plugin.yaml"
+            owner: root
+            group: root
+            mode: '0644'
 
     - name: Deploy or upgrade Fission release
       kubernetes.core.helm:
@@ -93,10 +125,13 @@
         create_namespace: false
         values: "{{ fission_chart_values }}"
         # Helm 3 accepts an executable path. Helm 4 requires a named plugin.
-        binary_path: "{{ '/snap/bin/microk8s.helm3' if fission_use_post_renderer | bool else omit }}"
-        post_renderer: "{{ fission_router_post_renderer if fission_use_post_renderer | bool else omit }}"
+        binary_path: "{{ fission_helm_binary if fission_use_post_renderer | bool else omit }}"
+        post_renderer: >-
+          {{ 'fission-pin-router-service' if fission_use_helm4_renderer | bool
+             else (fission_router_post_renderer if fission_use_post_renderer | bool else omit) }}
         # The router can serve its NodePort without a LoadBalancer ingress IP.
         wait: false
+      environment: "{{ {'HELM_PLUGINS': fission_helm_plugins} if fission_use_helm4_renderer | bool else {} }}"
       no_log: true
       diff: false
 
