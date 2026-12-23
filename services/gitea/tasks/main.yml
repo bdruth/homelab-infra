@@ -10,25 +10,21 @@
     - "{{ gitea_compose_dir }}"
     - "{{ gitea_data_dir }}"
 
-- name: Template docker-compose.yml
-  ansible.builtin.template:
-    src: gitea-docker-compose.yml.j2
-    dest: "{{ gitea_compose_dir }}/docker-compose.yml"
-    mode: "0600"
-  diff: false
+- name: Validate and publish the Gitea Compose file
+  ansible.builtin.import_tasks: publish-compose.yml
 
 - name: Converge the rendered Gitea stack
   when: not ansible_check_mode
   block:
     - name: Read desired Gitea and PostgreSQL configuration hashes
-      ansible.builtin.command: "{{ docker_cmd }} compose config --hash=server,postgres"
+      ansible.builtin.command: "{{ docker_cmd }} compose -f docker-compose.yml config --hash=server,postgres"
       args:
         chdir: "{{ gitea_compose_dir }}"
       register: gitea_desired_hashes
       changed_when: false
 
     - name: Find running Gitea and PostgreSQL containers
-      ansible.builtin.command: "{{ docker_cmd }} compose ps --status running --quiet server postgres"
+      ansible.builtin.command: "{{ docker_cmd }} compose -f docker-compose.yml ps --status running --quiet server postgres"
       args:
         chdir: "{{ gitea_compose_dir }}"
       register: gitea_running_containers
@@ -49,7 +45,7 @@
     # Comparing the applied Compose config also picks up a failed prior deploy
     # after its template has already been written.
     - name: Apply Gitea configuration when the stack needs to converge
-      ansible.builtin.command: "{{ docker_cmd }} compose up -d --pull missing"
+      ansible.builtin.command: "{{ docker_cmd }} compose -f docker-compose.yml up -d --pull missing"
       args:
         chdir: "{{ gitea_compose_dir }}"
       changed_when: true

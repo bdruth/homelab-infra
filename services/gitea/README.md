@@ -21,8 +21,8 @@ This role deploys and manages a Gitea instance using Docker on a Synology NAS ru
 
 | Variable                | Description                              | Default                     |
 | ----------------------- | ---------------------------------------- | --------------------------- |
-| `gitea_repo`            | Gitea Docker image repo (support custom) | `gitea`                     |
-| `gitea_version`         | Gitea Docker image version               | `28.4.0`                    |
+| `gitea_repo`            | Approved Gitea image repository          | `ghcr.io/go-gitea`          |
+| `gitea_version`         | Approved Gitea version and image digest  | See `vars/main.example.yml` |
 | `gitea_container_name`  | Docker container name                    | `gitea`                     |
 | `gitea_user_uid`        | UID for the Gitea user                   | `1026`                      |
 | `gitea_user_gid`        | GID for the Gitea user                   | `100`                       |
@@ -30,7 +30,7 @@ This role deploys and manages a Gitea instance using Docker on a Synology NAS ru
 | `gitea_http_port`       | HTTP port for Gitea                      | `3000`                      |
 | `gitea_ssh_port`        | SSH port for Gitea                       | `222`                       |
 | `gitea_actions_enabled` | Enable Gitea Actions                     | `true`                      |
-| `postgres_image`        | PostgreSQL Docker image version          | `postgres:18-alpine`        |
+| `postgres_image`        | Approved PostgreSQL image digest         | See `defaults/main.yml`     |
 | `postgres_user`         | PostgreSQL database user                 | `gitea`                     |
 | `postgres_password`     | PostgreSQL database password             | `gitea`                     |
 | `postgres_db`           | PostgreSQL database name                 | `gitea`                     |
@@ -39,6 +39,13 @@ This role deploys and manages a Gitea instance using Docker on a Synology NAS ru
 | `gitea_labels`          | Map of Docker labels                     | Default: Watchtower enabled |
 
 ## Usage
+
+Before publishing Compose, the role checks the resolved image digests and
+PostgreSQL bind mounts against the approved deployment configuration. An
+existing database must have the expected `PG_VERSION` under
+`postgres_data_dir/<major>/docker`. For a planned image upgrade, update the
+approved image pins in `defaults/main.yml` along with the deployment variables.
+Coordinate any PostgreSQL major-version change with the database migration.
 
 ### Basic Usage
 
