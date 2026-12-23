@@ -60,14 +60,10 @@ test_dns "$dns_ha_2_ip" "api.github.com"
 dns_vip=$(tofu output -raw dns_vip | tail -n 1)
 test_dns "$dns_vip" "api.github.com"
 
-# Withheld (homelab-infra-ex2): the Matterbridge state trigger matches no
-# published commit, so an automatic apply would replace null_resource.
-# run_ansible_playbook and rerun the old February playbook against live CT112.
-# Restore this block after the guarded services/matterbridge playbook is
-# published and a fresh plan is reviewed.
-# cd "${SCRIPT_DIR}/infrastructure/matterbridge"
-# tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
-# apply_checked_plan tofu
+# The Matterbridge playbook checks the existing profile before provisioning.
+cd "${SCRIPT_DIR}/infrastructure/matterbridge"
+tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
+apply_checked_plan tofu
 
 cd "${SCRIPT_DIR}/infrastructure/wakapi"
 tofu init -backend-config=config.s3.tfbackend -lockfile=readonly -reconfigure
