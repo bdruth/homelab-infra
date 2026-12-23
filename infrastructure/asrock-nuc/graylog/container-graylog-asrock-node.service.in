@@ -1,0 +1,21 @@
+[Unit]
+Description=Podman container-graylog-asrock-node.service
+Documentation=man:podman-generate-systemd(1)
+Wants=network-online.target container-graylog-asrock-mongo.service
+After=network-online.target container-graylog-asrock-mongo.service blk-availability.service
+RequiresMountsFor=/run/containers/storage /srv/graylog-snapshots
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=on-failure
+TimeoutStopSec=150
+ExecStartPre=/usr/bin/mountpoint --quiet /srv/graylog-snapshots
+ExecStart=/usr/bin/podman start graylog-asrock-node
+ExecStop=/usr/bin/podman stop -t 90 graylog-asrock-node
+ExecStopPost=/usr/bin/podman stop -t 90 graylog-asrock-node
+PIDFile=@CONMON_PIDFILE@
+Type=forking
+Delegate=yes
+
+[Install]
+WantedBy=default.target

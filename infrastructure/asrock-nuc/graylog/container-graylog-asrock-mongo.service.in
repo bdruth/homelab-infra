@@ -1,0 +1,20 @@
+[Unit]
+Description=Podman container-graylog-asrock-mongo.service
+Documentation=man:podman-generate-systemd(1)
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/run/containers/storage
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=on-failure
+TimeoutStopSec=150
+ExecStart=/usr/bin/podman start graylog-asrock-mongo
+ExecStop=/usr/bin/podman stop -t 90 graylog-asrock-mongo
+ExecStopPost=/usr/bin/podman stop -t 90 graylog-asrock-mongo
+PIDFile=@CONMON_PIDFILE@
+Type=forking
+Delegate=yes
+
+[Install]
+WantedBy=default.target

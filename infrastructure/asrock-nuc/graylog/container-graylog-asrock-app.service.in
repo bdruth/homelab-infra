@@ -1,0 +1,20 @@
+[Unit]
+Description=Podman container-graylog-asrock-app.service
+Documentation=man:podman-generate-systemd(1)
+Wants=network-online.target container-graylog-asrock-node.service
+After=network-online.target container-graylog-asrock-node.service
+RequiresMountsFor=/run/containers/storage
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=on-failure
+TimeoutStopSec=150
+ExecStart=/usr/bin/podman start graylog-asrock-app
+ExecStop=/usr/bin/podman stop -t 90 graylog-asrock-app
+ExecStopPost=/usr/bin/podman stop -t 90 graylog-asrock-app
+PIDFile=@CONMON_PIDFILE@
+Type=forking
+Delegate=yes
+
+[Install]
+WantedBy=default.target
