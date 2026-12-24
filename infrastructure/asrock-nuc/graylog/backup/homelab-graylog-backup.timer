@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Graylog local recovery checkpoint
+
+[Timer]
+OnCalendar=*-*-* 04:35:00 America/Chicago
+AccuracySec=1min
+Unit=homelab-graylog-backup.service
+
+[Install]
+WantedBy=timers.target

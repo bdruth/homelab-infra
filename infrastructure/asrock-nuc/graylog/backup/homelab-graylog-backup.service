@@ -1,0 +1,15 @@
+[Unit]
+Description=Capture Graylog local recovery checkpoint
+After=container-graylog-asrock-app.service container-graylog-asrock-node.service container-graylog-asrock-mongo.service
+RequiresMountsFor=/srv/graylog-snapshots
+ConditionPathIsMountPoint=/srv/graylog-snapshots
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/homelab-graylog-backup/capture.py
+UMask=0077
+RuntimeDirectory=homelab-graylog-backup
+RuntimeDirectoryMode=0700
+TimeoutStartSec=22min
+Nice=10
+IOSchedulingPriority=7

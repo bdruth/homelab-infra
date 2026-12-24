@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish Graylog backup health metrics
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/homelab-graylog-backup/metrics.py
+UMask=0077
+RuntimeDirectory=homelab-graylog-backup-monitor
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=45s

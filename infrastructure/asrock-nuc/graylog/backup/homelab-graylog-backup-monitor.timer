@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh local Graylog backup health metrics
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Unit=homelab-graylog-backup-monitor.service
+
+[Install]
+WantedBy=timers.target
