@@ -1,0 +1,59 @@
+---
+- name: Verify externally provisioned NATS volume claims
+  vars:
+    nats_chart_added_volumes: >-
+      {{
+        nats_claim_chart_values.podTemplate.patch | default([])
+        | selectattr('op', 'equalto', 'add')
+        | selectattr('path', 'equalto', '/spec/volumes/-')
+        | map(attribute='value') | list
+      }}
+    nats_external_volumes: >-
+      {{
+        ((nats_claim_chart_values.podTemplate.merge.spec.volumes | default([])) + nats_chart_added_volumes)
+        | selectattr('persistentVolumeClaim', 'defined') | list
+      }}
+  when: nats_external_volumes | length > 0
+  block:
+    - name: Read the configured existing claims
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: PersistentVolumeClaim
+        name: "{{ item.persistentVolumeClaim.claimName }}"
+        namespace: "{{ nats_claim_namespace }}"
+      loop: "{{ nats_external_volumes }}"
+      loop_control:
+        label: "{{ item.persistentVolumeClaim.claimName }}"
+      register: nats_external_claims
+
+    - name: Require each existing claim to be bound and available
+      ansible.builtin.assert:
+        that:
+          - >-
+            item.resources | length == 1 and
+            (item.resources[0].status.phase | default('')) == 'Bound' and
+            (item.resources[0].spec.volumeName | default('') | length) > 0 and
+            not (item.resources[0].metadata.deletionTimestamp | default(false))
+        fail_msg: >-
+          Existing NATS claim {{ nats_claim_namespace }}/{{ item.item.persistentVolumeClaim.claimName }}
+          must be Bound to a persistent volume and have an empty deletion timestamp.
+        quiet: true
+      loop: "{{ nats_external_claims.results }}"
+      loop_control:
+        label: "{{ item.item.persistentVolumeClaim.claimName }}"
+
+    - name: Require the StatefulSet to reference the configured claims
+      ansible.builtin.assert:
+        that:
+          - >-
+            nats_claim_live_volumes | selectattr('name', 'equalto', item.name)
+            | selectattr('persistentVolumeClaim', 'defined')
+            | selectattr('persistentVolumeClaim.claimName', 'equalto', item.persistentVolumeClaim.claimName)
+            | list | length == 1
+        fail_msg: >-
+          The NATS StatefulSet volume {{ item.name }} must reference the existing claim {{ item.persistentVolumeClaim.claimName }}.
+        quiet: true
+      loop: "{{ nats_external_volumes }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: nats_claim_live_volumes is defined

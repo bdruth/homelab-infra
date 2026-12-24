@@ -16,6 +16,13 @@
   retries: 12
   delay: 5
 
+- name: Verify existing NATS data claims and the StatefulSet volume mapping
+  ansible.builtin.include_tasks: check-external-claims.yml
+  vars:
+    nats_claim_namespace: "{{ nats_check_namespace }}"
+    nats_claim_chart_values: "{{ nats_chart_values | default(nats_check_defaults.nats_chart_values | default({})) }}"
+    nats_claim_live_volumes: "{{ nats_statefulset.resources[0].spec.template.spec.volumes | default([]) }}"
+
 - name: Read the NATS client Service
   kubernetes.core.k8s_info:
     api_version: v1
