@@ -72,3 +72,46 @@ public. An unpublished or changed document should return 404, malformed
 publication state should return 503, and the two status routes should remain
 internal. Verify `/api/health` and that other API paths still reach AppFlowy
 Cloud unchanged.
+
+## Storage cutover admission and drain
+
+Use this during an approved AppFlowy storage window. Fence the Asrock gateway
+because LAN clients can reach it directly over both HTTP and HTTPS. Keep the
+independent publication reader running while Cloud and Worker drain.
+
+Save the exact gateway configuration and its checksum in private scratch.
+Generate a maintenance candidate from that original on the gateway host.
+
+```sh
+python3 render-gateway-fence.py < nginx.original.conf > nginx.fenced.conf
+```
+
+The candidate returns HTTP 503 for new application requests through the
+gateway. The exact publication snapshot remains available for GET and HEAD.
+The separate nginx status listener remains available for observation. Review
+the diff and validate the candidate with the gateway's exact nginx image
+before making a live change. If the source shape has changed, inspect the
+listeners and the publication route before rendering again.
+
+The gateway mounts `nginx.conf` as a single file. A rename on the host changes
+the file at that path but leaves the container reading the old inode.
+Reconfirm the mount, checksum and inode from both sides before a controlled
+same-inode update. Keep the verified original ready to restore. Validate the
+mounted copy with `nginx -t` and verify its digest inside the container before
+reloading. Check both gateway entry points after the reload. Confirm that the
+snapshot returns the saved bytes and that a new API request and a new
+WebSocket upgrade each return HTTP 503.
+
+Capture the pre-reload nginx worker identities. Existing connections,
+including WebSockets, can continue on an old worker after the new workers
+start refusing requests. Require the old worker generation to exit and the
+Cloud transport connections to drain. Abort and restore the original config
+if either remains active when the drain deadline expires. Then verify the
+AppFlowy Redis groups, durable tasks and outboxes before stopping Cloud and
+Worker. Treat a pending delivery as work even when its database row reports
+completion.
+
+Keep the separate S3 write fence active to cover previously issued signed
+upload URLs. For rollback, restore the verified original on the mounted
+inode, validate and reload it, then confirm normal API admission and compare
+the published snapshot bytes again.
