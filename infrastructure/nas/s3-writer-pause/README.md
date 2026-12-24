@@ -1,0 +1,63 @@
+# Scheduled S3 writer pause
+
+Use this controller during an approved MinIO migration window. It manages
+`poll.yml` and `watch.yml` in award-flight-researcher,
+`infrastructure-deploy.yml` in homelab-infra, and the Pi-hole Blue backup cron.
+Green must have no backup cron or running backup.
+
+Use one operator checkout and keep the journal and saved plan in the same
+private directory throughout the window. The controller uses the existing
+`gitea.cusack-ruth.name` login in `tea` and the checked-in Pi-hole SSH host keys.
+
+## Read-only preflight
+
+Run from this directory with the authorized Gitea login and root SSH access to
+both Pi-holes.
+
+```sh
+umask 077
+work=$(mktemp -d)
+python3 fence.py plan > "$work/plan.json"
+```
+
+Review the workflow revisions and states, active runs, and the expected Blue
+cron digest. Refresh the plan immediately before pausing. Coordinate any
+concurrent edits to these workflows or the crontabs with the operator holding
+the migration window.
+
+## During the approved window
+
+```sh
+python3 fence.py pause --expected-plan "$work/plan.json" --journal "$work/journal.json"
+python3 fence.py check-held --journal "$work/journal.json"
+```
+
+The pause records and disables active workflows before removing the exact
+managed Blue cron entry. It preserves pre-disabled workflows. In-flight jobs
+and backup processes finish normally. After the pause operations, allow up to
+240 seconds to establish 75 consecutive seconds with the expected workflow
+revisions, disabled states, paused cron digest, and no active writers listed
+by this controller.
+
+Keep independent write controls in place for manual OpenTofu operations,
+AppFlowy, previously issued upload URLs, and other S3 clients. Follow the
+[AppFlowy gateway drain procedure](../../asrock-nuc/appflowy/README.md) where
+applicable. Run `check-held` immediately before final sync and keep the writer
+controls in place through storage verification.
+
+## Restore writer state
+
+```sh
+python3 fence.py restore --journal "$work/journal.json"
+```
+
+Restore after accepting the new storage origin or finishing the storage
+rollback. A failed pause attempts restoration using the same journal. Keep
+the journal if restoration reports a changed workflow or unrelated cron edit.
+Review the saved prior state and the live change before enabling that writer.
+Recheck the restored schedules and watch the next ordinary jobs.
+
+## Regression test
+
+Run `python3 -m unittest -v` from this directory to exercise source changes
+during drain with synthetic workflow and cron state.
