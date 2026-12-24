@@ -10,12 +10,15 @@ repos:
         pass_filenames: true
       - id: megalinter-incremental
         name: MegaLinter (changed files)
-        entry: mega-linter-runner
+        entry: &megalinter_entry sh run-megalinter.sh
         language: node
         language_version: 24.23.0
         additional_dependencies: [mega-linter-runner@10.2.0]
         require_serial: true
         args:
+          - &megalinter_image >-
+            synology1:5050/megalinter-terraform@sha256:d21dbc42d1cb19bb42a1a101f7cb70e359280f8bc9fcf2408baae9a2fc3eaff2
+          - &megalinter_platform linux/amd64
           - --containername
           - "megalinter-incremental"
           - --remove-container
@@ -25,22 +28,19 @@ repos:
           - --env
           - LOG_LEVEL=warning
           - --filesonly
-          - --platform
-          - linux/amd64
-          - -d
-          - &megalinter_image >-
-            synology1:5050/megalinter-terraform@sha256:d21dbc42d1cb19bb42a1a101f7cb70e359280f8bc9fcf2408baae9a2fc3eaff2
         stages:
           - pre-commit
       - id: megalinter-full
         name: MegaLinter (full repository)
-        entry: mega-linter-runner
+        entry: *megalinter_entry
         language: node
         language_version: 24.23.0
         additional_dependencies: [mega-linter-runner@10.2.0]
         require_serial: true
         pass_filenames: false
         args:
+          - *megalinter_image
+          - *megalinter_platform
           - --containername
           - "megalinter-full"
           - --remove-container
@@ -49,9 +49,5 @@ repos:
           - CLEAR_REPORT_FOLDER=true
           - --env
           - LOG_LEVEL=warning
-          - --platform
-          - linux/amd64
-          - -d
-          - *megalinter_image
         stages:
           - pre-push
