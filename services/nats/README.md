@@ -148,6 +148,13 @@ entry point uses the same Kubernetes checks without running the deployment role.
 - JetStream data is persisted in PVCs
 - No external exposure by default (configure ingress if needed)
 
+## Recovering an externally managed JetStream volume
+
+Restore the JetStream data and bind its existing PVC before running the deploy playbook.
+The role checks existing claims configured through \`podTemplate.merge.spec.volumes\`
+or a \`podTemplate.patch\` that adds a volume at \`/spec/volumes/-\`. The read-only check
+also verifies that the StatefulSet references those same claims.
+
 ## Troubleshooting
 
 ### Check NATS pods

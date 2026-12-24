@@ -13,6 +13,12 @@
     name: "{{ nats_namespace }}"
     state: present
 
+- name: Verify existing NATS data claims before changing the release
+  ansible.builtin.include_tasks: check-external-claims.yml
+  vars:
+    nats_claim_namespace: "{{ nats_namespace }}"
+    nats_claim_chart_values: "{{ nats_chart_values }}"
+
 - name: Deploy or upgrade NATS release
   kubernetes.core.helm:
     name: "{{ release_name }}"
