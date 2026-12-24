@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 2
+}
+
+if [[ $# != 3 ]]; then
+    fail "Usage: pve-lxc-app-mounts check|repair CTID wakapi|matterbridge"
+fi
+
+mode=$1
+ctid=$2
+app=$3
+[[ "$mode" == check || "$mode" == repair ]] || fail "Expected check or repair"
+[[ "$ctid" =~ ^[1-9][0-9]{2,8}$ ]] || fail "Expected a Proxmox container ID"
+[[ "$app" == wakapi || "$app" == matterbridge ]] || fail "Expected wakapi or matterbridge"
+
+config=$(pct config "$ctid" --current 1)
+grep -Fxq 'unprivileged: 1' <<< "$config" || fail "Expected an unprivileged container"
+rootfs=$(sed -n 's/^rootfs: //p' <<< "$config")
+mount=$(sed -n 's/^mp0: //p' <<< "$config")
+root_disk=${rootfs%%,*}
+app_disk=${mount%%,*}
+disk_pattern="^local:$ctid/vm-$ctid-disk-[0-9]+[.]raw$"
+if [[ ! "$root_disk" =~ $disk_pattern || ! "$app_disk" =~ $disk_pattern || "$root_disk" == "$app_disk" ]]; then
+    fail "Expected distinct root and app disks owned by the selected container on local storage"
+fi
+[[ ",$mount," == *",mp=/opt/$app,"* ]] || fail "Expected the app directory on the mp0 mount"
+
+if [[ "$mode" == repair ]]; then
+    if grep -Eq '^(net[0-9]+:|onboot: 1$|hookscript:|dev[0-9]+:|mp[1-9][0-9]*:|lxc\.)' <<< "$config"; then
+        fail "Repair requires a disconnected recovery guest with automatic start disabled and standard mounts"
+    fi
+fi
+
+pct exec "$ctid" -- /bin/bash -s -- "$mode" "$app" <<'GUEST'
+set -euo pipefail
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 2
+}
+
+mode=$1
+app=$2
+directory="/opt/$app"
+if [[ "$mode" == repair ]]; then
+    [[ $(ip -o link show | awk -F': ' '{print $2}') == lo ]] || fail "The recovery guest must have only its loopback interface"
+fi
+for path in /opt "$directory"; do
+    [[ -d "$path" && ! -L "$path" ]] || fail "Expected a real directory at $path"
+done
+if mountpoint -q /opt || ! mountpoint -q "$directory"; then
+    fail "Expected the application mount beneath the guest root's /opt directory"
+fi
+[[ $(systemctl show "$app.service" -p User --value) == "$app" ]] || fail "Unexpected application service user"
+[[ $(systemctl show "$app.service" -p WorkingDirectory --value) == "$directory" ]] || fail "Unexpected service working directory"
+IFS=: read -r login _ uid gid _ <<< "$(getent -s files passwd "$app")"
+[[ "$login" == "$app" && "$uid" =~ ^[1-9][0-9]*$ && "$gid" =~ ^[1-9][0-9]*$ ]] || fail "Expected a local unprivileged application user"
+
+check_path() {
+    local path=$1 owner=$2 actual
+    actual=$(stat -c '%a:%u:%g' -- "$path")
+    if [[ "$actual" == "755:$owner" ]]; then
+        printf 'verified %s %s\n' "$path" "$actual"
+        return 0
+    fi
+    if [[ "$mode" == check ]]; then
+        printf 'restore permission mismatch at %s, expected 755:%s, found %s\n' "$path" "$owner" "$actual" >&2
+        return 1
+    fi
+    if ! chown --no-dereference "$owner" -- "$path" || ! chmod 0755 -- "$path"; then
+        fail "Could not repair directory $path"
+    fi
+    [[ $(stat -c '%a:%u:%g' -- "$path") == "755:$owner" ]] || fail "Could not verify repaired directory $path"
+    printf 'restored %s 755:%s\n' "$path" "$owner"
+}
+
+status=0
+check_path /opt 0:0 || status=1
+check_path "$directory" "$uid:$gid" || status=1
+exit "$status"
+GUEST
