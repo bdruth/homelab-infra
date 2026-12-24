@@ -55,8 +55,16 @@ under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
   `/var/log/agentsview/events.jsonl`. It keeps the current and previous 1 MiB
   files and reconnects when Docker returns after maintenance. Reconnect can
   only replay events still held by Docker. The `agentsview-events` Ansible tag
-  installs the collector independently of the app. Alert delivery remains a
-  follow-up.
+  installs the collector independently of the app.
+- The NAS `agentsview-standby-health.timer` checks the standby every minute.
+  It uses DSM administrator notifications for an unexpected container restart,
+  five minutes of unavailable or unreadable state, 90 minutes without first
+  reaching readiness, or 15 minutes of unhealthy state after readiness. It
+  correlates a Task 14 start with the native Docker stop interval to identify
+  planned backup downtime. While Docker is stopped it also requires the exact
+  backup worker to remain active. The `agentsview-standby-health` Ansible tag
+  installs the timer and its private state. Run the monitor with `--check`
+  for a read-only native probe.
 - `services/agentsview/tasks/main.yml` checks that the pilot and ownership
   exist before copying Compose and setting `public_url` and
   `sync_idle_after = "0"` in the existing `data/config.toml`. It never

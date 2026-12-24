@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the AgentsView standby and notify on sustained failure
+After=pkg-ContainerManager-dockerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/agentsview-standby-health.py
+TimeoutStartSec=40s
+UMask=0077
