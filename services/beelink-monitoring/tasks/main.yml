@@ -258,6 +258,26 @@
       ' validate %s
   notify: Restart Beelink rsyslog
 
+- name: Rotate Beelink syslog daily
+  ansible.builtin.copy:
+    src: 00-beelink-syslog.logrotate
+    dest: /etc/logrotate.d/00-beelink-syslog
+    owner: root
+    group: root
+    mode: "0644"
+    validate: >-
+      /usr/bin/unshare --mount --propagation private
+      /bin/sh -ec '
+      scratch=$(/usr/bin/mktemp -d);
+      trap "/usr/bin/rm -rf -- \"$scratch\"" EXIT;
+      /usr/bin/cp -af /etc/logrotate.d/. "$scratch/";
+      /usr/bin/install -m 0644 "$1" "$scratch/00-beelink-syslog";
+      /usr/bin/mount --bind "$scratch" /etc/logrotate.d;
+      /usr/sbin/logrotate --debug /etc/logrotate.conf
+      ' validate %s
+  tags:
+    - beelink-syslog-rotation
+
 - name: Install the monitoring startup script
   ansible.builtin.copy:
     src: beelink-monitoring-start
