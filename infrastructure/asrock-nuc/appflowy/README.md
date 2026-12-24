@@ -73,6 +73,14 @@ publication state should return 503, and the two status routes should remain
 internal. Verify `/api/health` and that other API paths still reach AppFlowy
 Cloud unchanged.
 
+## Redis persistence
+
+Merge `redis.override.yml` into the existing host Compose override. For the
+first cutover, stop Redis and copy its final `/data/dump.rdb` into the new
+`redis_data` volume before recreating the service. Keep a private copy of
+that RDB and the original image for rollback. Redis carries AppFlowy delivery
+state, including consumer groups and their pending entries.
+
 ## Storage cutover admission and drain
 
 Use this during an approved AppFlowy storage window. Fence the Asrock gateway
