@@ -143,6 +143,42 @@ Treat every nonzero exit, including a timeout, as a stop. Resolve pending
 uploads with the owning clients before proceeding. Keep the write fences in
 place while taking the source checkpoint and verifying the target.
 
+### Final source checkpoint
+
+During the approved storage migration, after the live writer, ingress, and
+multipart checks pass, pause the MinIO Compose loop and keep it paused. Stop
+all four source nodes through the planned cutoff. This also stops MinIO's
+internal lifecycle workers. Leave the nginx fence and other writer holds in
+place. Run the following on Synology as root with the reviewed checks staged
+together.
+
+```sh
+(
+  set -eu
+  umask 077
+  work=$(mktemp -d /volume1/@homelab-minio-cutover.XXXXXXXX)
+  python3 minio_checkpoint.py arm "$work/source" > "$work/armed.json"
+  sleep 1
+  /sbin/btrfs subvolume snapshot -r /volume1/docker "$work/source"
+  python3 minio_checkpoint.py verify "$work/armed.json" > "$work/verified.json"
+  printf 'Verified checkpoint workspace %s\n' "$work"
+)
+```
+
+Stop if any command fails. The one-second wait accounts for the resolution
+of the Btrfs creation timestamp. The check requires the same stopped
+container generations and exact Docker share, a fresh read-only snapshot
+with the expected parent UUID, and all eight drive directories with a clear
+native multipart inventory. Nested subvolumes and separate mounts under a
+drive would leave data out of the snapshot, so they block verification.
+
+Keep the snapshot and proof in the root-only workspace. The snapshot contains
+the entire Docker share on the same NAS. Use only the eight recorded MinIO
+drive paths to prepare the isolated recovery copy. Verify the full source
+inventory from that copy before writing the final delta to RustFS. Keep the
+independent offsite recovery evidence. This checkpoint belongs to the
+storage cutover procedure and does not participate in Task 14 or Task 19.
+
 ## Restore writer state
 
 ```sh
