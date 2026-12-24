@@ -8,4 +8,10 @@
   ansible.builtin.include_role:
     name: artis3n.tailscale.machine
   vars:
+    state: present
     tailscale_args: "--accept-dns=false"
+  when: not ansible_check_mode
+
+- name: Verify the existing Tailscale connection in check mode
+  ansible.builtin.import_tasks: test.yml
+  when: ansible_check_mode

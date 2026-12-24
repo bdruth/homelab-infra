@@ -20,3 +20,4 @@
   tasks:
     - name: Import Tailscale test tasks
       ansible.builtin.import_tasks: "tasks/test.yml"
+      when: not ansible_check_mode
