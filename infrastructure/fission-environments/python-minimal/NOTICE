@@ -1,0 +1,4 @@
+The Fission Python environment sources derive from Fission Environments at
+commit c679ff68371ec779f87e855987157a52f05ea8dd (Apache License 2.0). The runtime
+server, dependency lock, and both Docker build recipes include local changes
+for the homelab deployment.
