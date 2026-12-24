@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+profile=$1
+# shellcheck source=/dev/null
+. "$profile"
+system_found=0
+backup_found=0
+printf '%-14s %-18s %11s %8s %8s %5s %s\n' device role bytes logical physical ro mounts
+for entry in /sys/class/block/*; do
+    name=${entry##*/}
+    case "$name" in loop*|ram*|zram*|dm-*|sr*) continue;; esac
+    device=/dev/$name
+    test -b "$device" || continue
+    bytes=$(blockdev --getsize64 "$device" 2>/dev/null) || continue
+    test "$bytes" -gt 0 || continue
+    logical=$(blockdev --getss "$device")
+    physical=$(blockdev --getpbsz "$device")
+    read_only=$(blockdev --getro "$device")
+    role=other
+    if test ! -e "$entry/partition" && test "$bytes" -eq "$SOURCE_BYTES" && test "$logical" -eq 4096; then
+        guid=$(blkid -p -o value -s PTUUID "$device" 2>/dev/null || true)
+        if test "$guid" = "$SOURCE_GUID"; then
+            role=system-nvme
+            system_found=$((system_found+1))
+        fi
+    elif test -e "$entry/partition" && test "$logical" -eq 512 && test "$physical" -eq 4096; then
+        uuid=$(blkid -p -o value -s UUID "$device" 2>/dev/null || true)
+        if test "$uuid" = "$BACKUP_UUID"; then
+            role=backup-partition
+            backup_found=$((backup_found+1))
+        fi
+    fi
+    mountpoints=$(lsblk -nr -o MOUNTPOINT "$device" | tr -d '[:space:]')
+    mount_state=none
+    if test -n "$mountpoints"; then mount_state=present; fi
+    printf '%-14s %-18s %11s %8s %8s %5s %s\n' "$device" "$role" "$bytes" "$logical" "$physical" "$read_only" "$mount_state"
+done
+printf 'PVE_MAIN_RESCUE_ROLES system=%s backup=%s\n' "$system_found" "$backup_found"
+

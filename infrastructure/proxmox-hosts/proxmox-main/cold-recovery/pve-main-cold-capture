@@ -1,0 +1,124 @@
+#!/bin/bash
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin
+
+die() {
+    printf 'Capture refused: %s\n' "$*" >&2
+    exit 1
+}
+
+mode=${1:---help}
+if [[ "$mode" == --help ]]; then
+    printf '%s\n' \
+        'pve-main-cold-capture --check      Check the profiled disks without mounting them.' \
+        'pve-main-cold-capture --capture    Capture the offline system disk after console confirmation.'
+    exit 0
+fi
+[[ $# -eq 1 && ( "$mode" == --check || "$mode" == --capture ) ]] || die "use --check or --capture"
+
+profile=/etc/pve-main-rescue.conf
+# shellcheck source=/dev/null
+source "$profile"
+[[ "$SOURCE_BYTES" =~ ^[1-9][0-9]*$ && "$RESERVE_BYTES" =~ ^[1-9][0-9]*$ ]] || die "invalid capacity in rescue profile"
+check_disks() {
+    inventory=$(/usr/local/sbin/pve-rescue-status "$profile")
+    mapfile -t sources <<< "$(awk '$2=="system-nvme" {print $1}' <<< "$inventory")"
+    mapfile -t backups <<< "$(awk '$2=="backup-partition" {print $1}' <<< "$inventory")"
+    [[ ${sources[0]:-} && ${backups[0]:-} && ${#sources[@]} -eq 1 && ${#backups[@]} -eq 1 ]] ||
+        die "the profile must match exactly one system disk and one backup partition"
+    system_disk=${sources[0]}
+    backup=${backups[0]}
+    backup_parent=$(lsblk -dnro PKNAME "$backup")
+    [[ -n "$backup_parent" && "/dev/$backup_parent" != "$system_disk" ]] || die "the backup partition must be on a separate disk"
+    [[ $(blkid -p -o value -s TYPE "$backup") == ext4 ]] || die "the profiled backup partition must be ext4"
+    [[ $(blockdev --getsize64 "$system_disk") -eq "$SOURCE_BYTES" && $(blockdev --getss "$system_disk") -eq 4096 ]] ||
+        die "the system drive geometry does not match the profile"
+    for device in "$system_disk" "$backup"; do
+        mounts=$(lsblk -nro MOUNTPOINTS "$device")
+        [[ -z "$mounts" ]] || die "$device has a mounted filesystem or active swap"
+    done
+    shopt -s nullglob
+    nodes=$(lsblk -nro KNAME "$system_disk")
+    while IFS= read -r node; do
+        holders=(/sys/class/block/"$node"/holders/*)
+        [[ ${#holders[@]} -eq 0 ]] || die "$node has an active device-mapper or RAID holder"
+    done <<< "$nodes"
+}
+check_disks
+printf '%s\n' "$inventory"
+
+if [[ "$mode" == --check ]]; then
+    printf '%s\n' 'Cold disk checks passed. Image size will be the full source-device size.'
+    exit 0
+fi
+
+grep -Fxq PVE_MAIN_RESCUE_READY /run/pve-main-rescue-ready || die "boot the Proxmox Main rescue media before capturing"
+[[ -t 0 && -t 1 ]] || die "a local rescue console is required"
+printf '%s' 'Type CAPTURE PROXMOX MAIN to write the image to the backup disk: '
+IFS= read -r confirmation
+[[ "$confirmation" == 'CAPTURE PROXMOX MAIN' ]] || die "console confirmation did not match"
+
+exec 8>/run/pve-main-capture.lock
+flock -n 8 || die "a capture is already running"
+check_disks
+blockdev --setro "$system_disk"
+[[ $(blockdev --getro "$system_disk") -eq 1 ]] || die "could not mark the system disk read-only"
+mountpoint=/mnt/pve-cold-output
+mkdir -p -- "$mountpoint"
+if findmnt -n --mountpoint "$mountpoint" >/dev/null; then die "$mountpoint is already in use"; fi
+mounted=0
+staging=
+cleanup() {
+    local status=$?
+    trap - EXIT
+    if [[ -n "$staging" ]]; then
+        rm -f -- "$staging/proxmox-main.raw" "$staging/stream.sha256" "$staging/SHA256SUMS" "$staging/receipt.txt" || status=1
+        if [[ -d "$staging" ]]; then rmdir -- "$staging" || status=1; fi
+    fi
+    if [[ "$mounted" -eq 1 ]]; then umount -- "$mountpoint" || status=1; fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mount -t ext4 -o rw,nosuid,nodev,noexec -- "$backup" "$mountpoint"
+mounted=1
+[[ $(findmnt -n -o SOURCE --mountpoint "$mountpoint") == "$backup" ]] || die "the mounted backup source changed"
+available=$(df -B1 --output=avail "$mountpoint" | tail -1)
+(( available >= SOURCE_BYTES + RESERVE_BYTES )) || die "the backup disk cannot fit the full image plus its reserve"
+
+repository="$mountpoint/proxmox-backup-pilot"
+[[ -d "$repository" && ! -L "$repository" ]] || die "the established backup directory is missing or is a symlink"
+repo_metadata=$(stat -c '%u %a' -- "$repository")
+read -r repo_owner repo_mode <<< "$repo_metadata"
+if [[ "$repo_owner" -ne 0 ]] || (( (8#$repo_mode & 8#022) != 0 )); then
+    die "the backup directory must be root-owned with no group or other write bit"
+fi
+staging=$(mktemp -d -- "$repository/.proxmox-main-cold.XXXXXXXX")
+image="$staging/proxmox-main.raw"
+printf 'Capturing %s bytes from the read-only system drive.\n' "$SOURCE_BYTES"
+dd if="$system_disk" bs=8M iflag=fullblock status=progress | tee "$image" | sha256sum > "$staging/stream.sha256"
+[[ $(stat -c '%s' -- "$image") -eq "$SOURCE_BYTES" ]] || die "captured image has the wrong length"
+sync -- "$image"
+read -r captured_digest _ < "$staging/stream.sha256"
+verified_line=$(dd if="$image" bs=8M iflag=direct,fullblock status=none | sha256sum)
+read -r verified_digest _ <<< "$verified_line"
+[[ "$captured_digest" == "$verified_digest" ]] || die "the independent disk readback did not match"
+printf '%s  proxmox-main.raw\n' "$verified_digest" > "$staging/SHA256SUMS"
+printf 'completed_utc=%s\nsource_bytes=%s\nlogical_sector_bytes=4096\nreadback=direct\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SOURCE_BYTES" > "$staging/receipt.txt"
+rm -f -- "$staging/stream.sha256"
+sync -- "$staging/SHA256SUMS" "$staging/receipt.txt" "$staging"
+validated_name="proxmox-main-cold-$(date -u +%Y%m%dT%H%M%SZ)-${staging##*.}"
+[[ ! -e "$repository/$validated_name" && ! -L "$repository/$validated_name" ]] || die "capture publication path already exists"
+mv -T -- "$staging" "$repository/$validated_name"
+staging=
+sync -- "$repository"
+umount -- "$mountpoint"
+mounted=0
+trap - EXIT
+printf 'Verified cold image on the backup disk at proxmox-backup-pilot/%s/proxmox-main.raw\n' "$validated_name"
+
