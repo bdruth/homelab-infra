@@ -20,12 +20,17 @@
     nats_claim_chart_values: "{{ nats_chart_values }}"
 
 - name: Deploy or upgrade NATS release
+  vars:
+    nats_container_image: >-
+      {{ (nats_chart_values.container | default({})).image
+         | default({'fullImageName': nats_server_image}) }}
   kubernetes.core.helm:
     name: "{{ release_name }}"
     chart_ref: "{{ chart_repo_name }}/{{ chart_name }}"
     chart_version: "{{ nats_chart_version }}"
     namespace: "{{ nats_namespace }}"
     create_namespace: false
-    values: "{{ nats_chart_values }}"
+    values: >-
+      {{ nats_chart_values | combine({'container': {'image': nats_container_image}}, recursive=true) }}
     wait: true
     wait_timeout: 60s
