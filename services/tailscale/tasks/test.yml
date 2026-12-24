@@ -6,8 +6,36 @@
     name: tailscaled
   register: tailscaled_status
 
-- name: Assert tailscaled service is active
+- name: Assert tailscaled service is active and enabled
   ansible.builtin.assert:
     that:
       - tailscaled_status.status.ActiveState == "active"
-    fail_msg: "tailscaled.service is not active"
+      - tailscaled_status.status.UnitFileState == "enabled"
+    fail_msg: "tailscaled.service must be active and enabled"
+
+- name: Read local Tailscale connection status
+  ansible.builtin.command:
+    argv: [tailscale, status, --json, --peers=false]
+  register: tailscale_audit_status
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Read local Tailscale DNS preference
+  ansible.builtin.command:
+    argv: [tailscale, debug, prefs]
+  register: tailscale_audit_prefs
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Assert Tailscale is connected and host DNS stays local
+  ansible.builtin.assert:
+    that:
+      - tailscale_live_status.BackendState == "Running"
+      - (tailscale_live_status.Self | default({}, true)).Online | default(false)
+      - tailscale_live_prefs.CorpDNS | default(true) is sameas false
+    fail_msg: "Tailscale must be online with accept-dns=false"
+  vars:
+    tailscale_live_status: "{{ tailscale_audit_status.stdout | from_json }}"
+    tailscale_live_prefs: "{{ tailscale_audit_prefs.stdout | from_json }}"

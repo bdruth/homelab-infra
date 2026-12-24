@@ -43,7 +43,9 @@ tailscale_authkey: "tskey-auth-..."
 ./services-pkgx-deploy.sh tailscale/test-playbook.yml
 ```
 
-The test playbook dynamically groups hosts whose `host_roles` includes `tailscale`, then asserts that `tailscaled.service` is active.
+The test playbook selects hosts whose `host_roles` includes `tailscale`. A normal run installs the package if it is missing and checks that the daemon is active, enabled, and connected with Tailscale DNS disabled. Upgrade installed Tailscale packages during standalone maintenance.
+
+Use `./services-pkgx-deploy.sh --playbook=services/tailscale/test-playbook.yml --check` to run the same readiness checks against existing installations without changing the service or joining the tailnet.
 
 ## License
 
