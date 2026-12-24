@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Sourced by the deployment step so the key is removed when that step exits.
 set +x
-if [[ -z "${DEPLOY_SSH_PRIVATE_KEY:-}" ]]; then
-  echo "The deployment SSH private key is missing." >&2
+if [[ ! "${DEPLOY_SSH_PRIVATE_KEY_B64:-}" =~ ^[A-Za-z0-9+/]+={0,2}$ ]]; then
+  echo "The deployment SSH credential must be a single line of base64." >&2
   exit 1
 fi
 
@@ -13,12 +13,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 (
   umask 077
-  {
-    printf '%s' "$DEPLOY_SSH_PRIVATE_KEY"
-    if [[ "$DEPLOY_SSH_PRIVATE_KEY" != *$'\n' ]]; then
-      printf '\n'
-    fi
-  } > "$DEPLOY_SSH_KEY_FILE"
+  printf '%s' "$DEPLOY_SSH_PRIVATE_KEY_B64" | base64 --decode > "$DEPLOY_SSH_KEY_FILE"
 ) || exit 1
-unset DEPLOY_SSH_PRIVATE_KEY
+unset DEPLOY_SSH_PRIVATE_KEY_B64
 export DEPLOY_SSH_KEY_FILE

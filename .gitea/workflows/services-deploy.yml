@@ -144,7 +144,7 @@ jobs:
       - name: deploy-changed-role
         if: steps.check_changes.outputs.playbook != ''
         env:
-          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_SSH_PRIVATE_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_B64 }}
           PLAYBOOK: ${{ steps.check_changes.outputs.playbook }}
         run: |
           source .gitea/deployment-key.sh

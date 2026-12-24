@@ -64,7 +64,7 @@ jobs:
           source .gitea/deployment-key.sh
           ./pkgx-deploy.sh
         env:
-          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_SSH_PRIVATE_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_B64 }}
           PM_API_TOKEN_SECRET: ${{ secrets.PM_API_TOKEN_SECRET }}
           PM_API_TOKEN_ID: ${{ secrets.PM_API_TOKEN_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
