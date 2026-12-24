@@ -110,6 +110,39 @@ between checks. The remaining admission checks cover direct clients, native
 multipart state, and lifecycle workers. Take the immutable final source
 checkpoint with all MinIO nodes stopped as part of the approved cutover.
 
+### Pending multipart uploads
+
+After the writer and ingress drains, run the native check on the Synology host
+as root while all four source nodes are healthy. It verifies the pinned
+container image, each active volume binding and its native device and inode.
+It reports counts from the eight `.minio.sys/multipart` directories without
+reading object contents. The pinned MinIO image returned an empty bucket-wide
+listing after restart while pending uploads were still present on disk.
+
+```sh
+timeout 60 python3 minio_multipart.py
+```
+
+Run the RustFS check against the qualified, write-fenced target over verified
+HTTPS. Use Boto3 and an authorized AWS credential profile that permits
+`ListBucketMultipartUploads` for every admitted bucket. Set `AWS_CA_BUNDLE`
+to the trusted CA bundle if the endpoint uses a private CA. Use the bucket list
+from the reviewed migration inventory, one exact bucket name per line, and its
+previously recorded SHA-256 digest.
+
+```sh
+timeout 180 python3 rustfs_multipart.py --endpoint "$rustfs_https_origin" \
+  --region "$s3_region" --bucket-file "$reviewed_bucket_file" \
+  --bucket-file-sha256 "$reviewed_bucket_sha256"
+```
+
+The target check follows both S3 continuation markers and rejects partial or
+filtered results. Both commands exit 0 when the complete inventory is clear,
+1 when pending uploads are present, and 2 when the inventory is incomplete.
+Treat every nonzero exit, including a timeout, as a stop. Resolve pending
+uploads with the owning clients before proceeding. Keep the write fences in
+place while taking the source checkpoint and verifying the target.
+
 ## Restore writer state
 
 ```sh
@@ -125,4 +158,5 @@ Recheck the restored schedules and watch the next ordinary jobs.
 ## Regression test
 
 Run `python3 -m unittest -v` from this directory to exercise workflow and
-cron state, the Tailnet DNS timer and state lock, and the ingress drain.
+cron state, the Tailnet DNS timer and state lock, the ingress drain, and
+multipart inventory. The RustFS tests require Boto3.
