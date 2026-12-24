@@ -108,6 +108,7 @@
     - name: Install matterbridge globally
       community.general.npm:
         name: matterbridge
+        version: "3.11.8"
         global: true
         production: true
       notify:
