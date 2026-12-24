@@ -423,53 +423,95 @@ def uuid7():
     return str(uuidlib.UUID(bytes=bytes(raw)))
 
 
+def is_codex_compaction(line):
+    if b'"compacted"' not in line or not line.endswith(b"\n"):
+        return False
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(record, dict) and record.get("type") == "compacted"
+
+
 def has_compaction(transcript):
     with open(transcript, "rb") as f:
-        return any(b'"type":"compacted"' in line[:400] for line in f)
+        return any(is_codex_compaction(line) for line in f)
 
 
-def trim_codex(transcript, old_id):
+def trim_codex(transcript, old_id, *, session_home=None):
     """Save the session from its last compaction on under a new id.
 
     Codex rebuilds a resumed session from its latest compaction record and
     the records after it, so the copy gives the model the same context in
     a fraction of the size. The session header is kept with the new id.
     """
-    with open(transcript, "rb") as f:
-        lines = f.readlines()
-    if lines and not lines[-1].endswith(b"\n"):
-        lines.pop()  # a record still being written
-    cut = None
-    for i, line in enumerate(lines):
-        if b'"type":"compacted"' in line[:400] and json.loads(line).get("type") == "compacted":
-            cut = i
-    if cut is None:
-        die("this Codex session was never compacted, so there is nothing to trim")
-    header = json.loads(lines[0])
-    if header.get("type") != "session_meta":
-        die("the transcript does not start with a Codex session header")
+    session_home = session_home or CODEX_HOME
     new_id = uuid7()
-    header["payload"]["id"] = new_id
-    if "session_id" in header["payload"]:
-        header["payload"]["session_id"] = new_id
-    header["payload"]["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
-    dest = os.path.join(CODEX_HOME, "sessions", time.strftime("%Y/%m/%d"),
+    dest = os.path.join(session_home, "sessions", time.strftime("%Y/%m/%d"),
                         "rollout-%s-%s.jsonl" % (time.strftime("%Y-%m-%dT%H-%M-%S"), new_id))
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with open(dest, "xb") as f:
-        f.write(json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
-        for line in lines[cut:]:
-            f.write(line.replace(old_id.encode(), new_id.encode()))
+    with open(transcript, "rb") as source:
+        snapshot_size = os.fstat(source.fileno()).st_size
+        first_line = source.readline(snapshot_size)
+        try:
+            header = json.loads(first_line)
+        except ValueError:
+            die("the transcript does not start with a complete Codex session header")
+        if (not first_line.endswith(b"\n") or not isinstance(header, dict)
+                or header.get("type") != "session_meta" or not isinstance(header.get("payload"), dict)):
+            die("the transcript does not start with a complete Codex session header")
+        metadata = header["payload"]
+        if metadata.get("id", metadata.get("session_id")) != old_id:
+            die("the Codex session header does not match the requested session")
+        metadata["id"] = new_id
+        if "session_id" in metadata:
+            metadata["session_id"] = new_id
+        metadata["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+
+        records = 1
+        cut = cut_record = None
+        end = source.tell()
+        while end < snapshot_size:
+            line = source.readline(snapshot_size - end)
+            if not line.endswith(b"\n"):
+                break  # this record was still being written at the start of the scan
+            records += 1
+            if is_codex_compaction(line):
+                cut, cut_record = end, records
+            end = source.tell()
+        if cut is None:
+            die("this Codex session was never compacted, so there is nothing to trim")
+
+        parent = os.path.dirname(dest)
+        os.makedirs(parent, exist_ok=True)
+        source.seek(cut)
+        # Only the header's identity changes. Records after the cut can
+        # contain earlier session IDs in messages, tool output or metadata.
+        # Publish the new rollout only after the private copy is complete.
+        with tempfile.NamedTemporaryFile(dir=parent) as copy:
+            copy.write(json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
+            remaining = end - cut
+            while remaining:
+                chunk = source.read(min(remaining, 1 << 20))
+                if not chunk:
+                    die("the Codex transcript changed while making its trimmed copy")
+                copy.write(chunk)
+                remaining -= len(chunk)
+            copy.flush()
+            os.link(copy.name, dest)
     # Name the copy after the original; otherwise Codex and T3 title it
     # with its first user message, which after a compaction is often noise.
-    index = os.path.join(CODEX_HOME, "session_index.jsonl")
+    index = os.path.join(session_home, "session_index.jsonl")
     name = None
     try:
         with open(index, encoding="utf-8") as f:
             for line in f:
                 if old_id in line:
                     try:
-                        name = json.loads(line).get("thread_name") or name
+                        entry = json.loads(line)
+                        if isinstance(entry, dict) and entry.get("id") == old_id:
+                            title = entry.get("thread_name")
+                            if isinstance(title, str) and title:
+                                name = title
                     except ValueError:
                         pass
     except OSError:
@@ -477,12 +519,16 @@ def trim_codex(transcript, old_id):
     name = name or old_id[:8]
     if not name.endswith(" (trimmed)"):
         name += " (trimmed)"
-    with open(index, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"id": new_id, "thread_name": name,
-                            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime())}) + "\n")
+    try:
+        fd = os.open(index, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"id": new_id, "thread_name": name,
+                                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime())}) + "\n")
+    except OSError:
+        say("could not add the trimmed copy's title to the Codex session index")
     say("trimmed copy %s: %d of %d records (%d MiB of %d MiB): %s"
-        % (new_id, len(lines) - cut + 1, len(lines), os.path.getsize(dest) // 1048576,
-           os.path.getsize(transcript) // 1048576, dest))
+        % (new_id, records - cut_record + 2, records, os.path.getsize(dest) // 1048576,
+           snapshot_size // 1048576, dest))
     return new_id, dest
 
 
@@ -746,8 +792,8 @@ def codex_too_big_for_t3(transcript):
     is clearly over the budget. A session near the limit is left to T3, and
     a failure there is reported from T3's log.
     """
-    markers = (b'"type":"message"', b'"type":"user_message"', b'"cwd":',
-               b'"type":"session_meta"', b'"type":"turn_context"')
+    markers = (b'"message"', b'"user_message"', b'"cwd"',
+               b'"session_meta"', b'"turn_context"')
     cost = records = 0
     with open(transcript, "rb") as f:
         for line in f:

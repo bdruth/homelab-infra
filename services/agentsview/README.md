@@ -315,7 +315,9 @@ agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
     prints the reason from T3's server log.
   - `--trim` makes a short copy of a long Codex session. It writes
     a new Codex session, named after the original with " (trimmed)", that
-    holds the session header, the last compaction and everything after it.
+    holds the session header, the last compaction and every complete record
+    that follows. The copied history keeps its original bytes, including any
+    session IDs appearing inside messages or tool output.
     Codex resumes from the last compaction anyway, so the model gets the
     same context; only the older history shown in T3 is left out. The
     original is not changed. `--trim` also works without `--t3`.
