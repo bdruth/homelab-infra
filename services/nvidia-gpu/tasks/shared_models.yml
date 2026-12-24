@@ -35,6 +35,7 @@
 - name: Check if FLUX.1 model already exists
   ansible.builtin.stat:
     path: "/opt/shared-models/diffusion/{{ comfyui_flux1_model_filename }}"
+    get_checksum: false
   register: flux1_model_exists
   when:
     - install_shared_models | bool
@@ -57,6 +58,7 @@
 - name: Check if SD v1.5 model already exists
   ansible.builtin.stat:
     path: "/opt/shared-models/diffusion/{{ comfyui_sd_v15_filename }}"
+    get_checksum: false
   register: sd_v15_model_exists
   when:
     - install_shared_models | bool
@@ -79,6 +81,7 @@
 - name: Check if VAE model already exists
   ansible.builtin.stat:
     path: "/opt/shared-models/vae/ae.safetensors"
+    get_checksum: false
   register: vae_model_exists
   when:
     - install_shared_models | bool
@@ -100,6 +103,7 @@
 - name: Check if CLIP model already exists
   ansible.builtin.stat:
     path: "/opt/shared-models/clip/clip_l.safetensors"
+    get_checksum: false
   register: clip_model_exists
   when:
     - install_shared_models | bool
@@ -121,6 +125,7 @@
 - name: Check if T5XXL model already exists
   ansible.builtin.stat:
     path: "/opt/shared-models/clip/{{ comfyui_t5xxl_filename }}"
+    get_checksum: false
   register: t5xxl_model_exists
   when:
     - install_shared_models | bool
