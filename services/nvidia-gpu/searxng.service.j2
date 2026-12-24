@@ -19,6 +19,9 @@ ExecStart=/usr/bin/docker run --name searxng \
   -v {{ searxng_install_dir }}/data:/var/cache/searxng \
   -e SEARXNG_SECRET={{ searxng_secret_key }} \
   -e SEARXNG_LIMITER=false \
+{% if searxng_contact_url | default('') %}
+  -e SEARXNG_CONTACT_URL={{ searxng_contact_url | quote }} \
+{% endif %}
   -p {{ searxng_port }}:8080 \
   docker.io/searxng/searxng:{{ searxng_image_tag }}
 

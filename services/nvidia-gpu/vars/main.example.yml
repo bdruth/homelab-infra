@@ -186,7 +186,8 @@ open_terminal_api_key: "" # Generate with `openssl rand -hex 24` (store in real 
 # When install_searxng is true, Open WebUI uses it instead of open_webui_web_search_engine.
 searxng_install_dir: "/opt/searxng" # Installation directory (settings.yml is templated here)
 searxng_port: "8888" # Host port for SearXNG
-searxng_image_tag: "2026.10.24-ef0ec03da@sha256:7c7cbe509429e82755104b2a95f52085a98633c95d53f44e4e905fa3a59f08c8" # Image tag and digest
+searxng_image_tag: "2026.12.23-83df62b08@sha256:1fa5cf15cee68f62cfd89b1a778e16f9177a02e39d5fc7c7674a311b2377688d" # Image tag and digest
+searxng_contact_url: "" # Public mailto address or HTTPS contact page for upstream engines
 searxng_secret_key: "" # Generate with `openssl rand -hex 32` (store in real vars/main.yml)
 
 # ChatGPT subscription proxy configuration
