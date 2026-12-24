@@ -44,3 +44,6 @@ the reverse service order, with the snapshot mount held through Data Node
 stop. After a supervised boot, inspect the previous journal for ordered stop
 events and exit status, confirm the mount and all three service cgroups, then
 check Graylog readiness, current ingest, and a read from an older index.
+
+See [the backup recovery reference](backup/README.md) for the local snapshot
+volume, paired checkpoint verification, and backup health monitoring.
