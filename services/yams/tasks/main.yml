@@ -11,6 +11,7 @@
   register: yams_unit
   changed_when: false
   check_mode: false
+  tags: yams-config-directory
 
 - name: Require the existing Ubuntu-22 YAMS service
   ansible.builtin.assert:
@@ -19,6 +20,34 @@
       - "'WorkingDirectory=/opt/yams' in yams_unit.stdout_lines"
       - "'User=bruth' in yams_unit.stdout_lines"
     fail_msg: Expected the existing rootless YAMS service on Ubuntu-22.
+  tags: yams-config-directory
+
+- name: Protect the existing YAMS application configuration directory
+  tags: yams-config-directory
+  block:
+    - name: Inspect the current YAMS configuration directory
+      ansible.builtin.stat:
+        path: /opt/yams/config
+        follow: false
+        get_attributes: false
+        get_checksum: false
+        get_mime: false
+      register: yams_config_directory
+
+    - name: Require the existing rootless YAMS configuration directory
+      ansible.builtin.assert:
+        that:
+          - yams_config_directory.stat.isdir | default(false)
+          - yams_config_directory.stat.pw_name | default('') == 'bruth'
+          - yams_config_directory.stat.gr_name | default('') == 'bruth'
+        fail_msg: Expected the bruth-owned /opt/yams/config directory.
+
+    - name: Restrict host access to YAMS application settings
+      ansible.builtin.file:
+        path: /opt/yams/config
+        state: directory
+        mode: "0750"
+        follow: false
 
 - name: Read the existing YAMS environment and Compose file permissions
   ansible.builtin.stat:
