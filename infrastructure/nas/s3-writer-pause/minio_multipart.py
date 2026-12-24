@@ -14,6 +14,8 @@ import time
 DOCKER = "/usr/local/bin/docker"
 ROOT = Path("/volume1/docker/compose/minio-s3")
 IMAGE = "sha256:69b2ec208575b69597784255eec6fa6a2985ee9e1a47f4411a51f7f5fdd193a9"
+NODES = tuple(f"minio-s3-minio{node}-1" for node in range(1, 5))
+VOLUME_PREFIX = "minio-s3_"
 HEX_DIRECTORY = re.compile(r"[0-9a-f]{64}")
 UPLOAD_DIRECTORY = re.compile(
     r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?:x[0-9]+)?"
@@ -32,25 +34,39 @@ def docker(*args):
         raise ObservationError("could not verify active Docker drive bindings") from error
 
 
-def roots():
-    names = [f"minio-s3-minio{node}-1" for node in range(1, 5)]
+def checked_node(fields, expected_name, running):
+    name, cid, image, pid, started_at, health, status, finished_at, exit_code, oom = fields
+    if name != "/" + expected_name or not HEX_DIRECTORY.fullmatch(cid) or image != IMAGE:
+        raise ObservationError("a source node differs from its qualified identity")
+    if not started_at or started_at.startswith("0001-") or oom != "false":
+        raise ObservationError("source generation is missing or failed")
+    if running:
+        if status != "running" or int(pid) <= 1 or health != "healthy":
+            raise ObservationError("a source node is unavailable")
+    elif (
+        status != "exited" or pid != "0" or not finished_at
+        or finished_at.startswith("0001-") or exit_code not in {"0", "143"}
+    ):
+        raise ObservationError("all source nodes must be gracefully stopped")
+    return cid, pid, started_at, finished_at
+
+
+def roots(*, running=True):
     template = (
         "{{.Name}}|{{.Id}}|{{.Image}}|{{.State.Pid}}|"
-        "{{.State.StartedAt}}|{{.State.Health.Status}}\n{{json .Mounts}}"
+        "{{.State.StartedAt}}|{{.State.Health.Status}}|{{.State.Status}}|"
+        "{{.State.FinishedAt}}|{{.State.ExitCode}}|{{.State.OOMKilled}}\n{{json .Mounts}}"
     )
-    response = docker("inspect", "--format", template, *names).splitlines()
+    response = docker("inspect", "--format", template, *NODES).splitlines()
     if len(response) != 8:
         raise ObservationError("could not confirm four MinIO nodes")
     live = []
     identities = set()
     bound_paths = set()
-    for node, expected_name in enumerate(names, 1):
-        name, cid, image, pid, started_at, health = response[(node - 1) * 2].split("|")
-        if (
-            name != "/" + expected_name or not HEX_DIRECTORY.fullmatch(cid) or image != IMAGE
-            or not pid.isdigit() or int(pid) <= 1 or not started_at or health != "healthy"
-        ):
-            raise ObservationError("a source node is unavailable or differs from its qualified image")
+    for node, expected_name in enumerate(NODES, 1):
+        fields = response[(node - 1) * 2].split("|")
+        identity = checked_node(fields, expected_name, running)
+        pid = identity[1]
         mounts = json.loads(response[(node - 1) * 2 + 1])
         data_mounts = {
             mount["Destination"]: mount
@@ -61,7 +77,7 @@ def roots():
             raise ObservationError("unexpected MinIO data mount layout")
         for drive in (1, 2):
             basename = f"data{node}-{drive}"
-            volume = "minio-s3_" + basename
+            volume = VOLUME_PREFIX + basename
             destination = f"/data{drive}"
             point = data_mounts[destination]
             if point["Name"] != volume or point["Type"] != "volume" or not point["RW"]:
@@ -75,12 +91,15 @@ def roots():
             if info != f"local|none|bind|{source}":
                 raise ObservationError("unexpected native volume source")
             local = source.lstat()
-            mounted = (Path("/proc") / pid / "root" / destination.lstrip("/")).stat()
             key = local.st_dev, local.st_ino
-            if not stat.S_ISDIR(local.st_mode) or key != (mounted.st_dev, mounted.st_ino) or key in bound_paths:
-                raise ObservationError("active volume does not resolve to its distinct native drive")
+            if not stat.S_ISDIR(local.st_mode) or key in bound_paths:
+                raise ObservationError("volume does not resolve to its distinct native drive")
+            if running:
+                mounted = (Path("/proc") / pid / "root" / destination.lstrip("/")).stat()
+                if key != (mounted.st_dev, mounted.st_ino):
+                    raise ObservationError("active mount does not match its native drive")
             bound_paths.add(key)
-            identities.add((cid, pid, started_at, volume, *key))
+            identities.add((*identity, volume, *key))
             live.append(source)
     return live, identities
 

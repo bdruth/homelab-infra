@@ -62,6 +62,20 @@ class MinioInventoryTest(unittest.TestCase):
         with self.assertRaisesRegex(minio_multipart.ObservationError, "observation bound"):
             minio_multipart.scan_drive(self.drive, time.monotonic() - 1)
 
+    def test_stopped_witness_requires_a_graceful_exit(self):
+        name = minio_multipart.NODES[0]
+        fields = [
+            "/" + name, "a" * 64, minio_multipart.IMAGE, "0",
+            "2026-01-01T08:00:00Z", "unhealthy", "exited", "2026-01-01T08:00:01Z", "0", "false",
+        ]
+        self.assertEqual(minio_multipart.checked_node(fields, name, False)[1], "0")
+        for index, value in ((3, "321"), (6, "running"), (8, "137"), (9, "true")):
+            changed = fields.copy()
+            changed[index] = value
+            with self.subTest(index=index):
+                with self.assertRaises(minio_multipart.ObservationError):
+                    minio_multipart.checked_node(changed, name, False)
+
 
 class RustfsInventoryTest(unittest.TestCase):
     bucket = "fixture-bucket"
