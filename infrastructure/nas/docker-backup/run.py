@@ -117,11 +117,18 @@ def guarded_file(path):
         raise ValueError("Apply requires a root-owned file and directory without group/world write access: " + str(path))
 
 
-def backup_version():
+def native_backup_status():
     config = configparser.ConfigParser(interpolation=None)
-    if not config.read(NATIVE_STATUS):
-        raise RuntimeError("Hyper Backup result file is unavailable")
-    row = config["task_14"]
+    try:
+        if not config.read(NATIVE_STATUS):
+            raise RuntimeError("Hyper Backup result file is unavailable")
+    except configparser.Error as error:
+        raise RuntimeError("Hyper Backup result file has invalid format") from error
+    return config
+
+
+def backup_version():
+    row = native_backup_status()["task_14"]
     return int(row["last_backup_success_version"].strip(' "')), row["result"].strip(' "'), row["error_code"].strip(' "')
 
 
@@ -129,18 +136,38 @@ def proc_args(path):
     return (path / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
 
 
-def active_backup():
-    found = []
-    for path in Path("/proc").glob("[0-9]*"):
+def backup_workers():
+    workers = {}
+    for path in Path("/proc").iterdir():
+        if not path.name.isdigit():
+            continue
         try:
             args = proc_args(path)
             exe = args[0].rsplit(b"/", 1)[-1]
-            if (exe in (b"img_backup", b"synoimgbkptool") and b"-k" in args
-                    and args[args.index(b"-k") + 1] == b"14"):
-                found.append(int(path.name))
+            if exe not in (b"img_backup", b"synoimgbkptool") or b"-k" not in args:
+                continue
+            task = args[args.index(b"-k") + 1]
+            if task.isdigit():
+                workers.setdefault("task_" + task.decode("ascii"), []).append(int(path.name))
         except (OSError, IndexError):
             continue
-    return sorted(found)
+    return {task: sorted(pids) for task, pids in workers.items()}
+
+
+def backup_activity():
+    config = native_backup_status()
+    states = {name: config[name].get("result", "").strip(' "') or "missing"
+              for name in config.sections() if re.fullmatch(r"task_\d+", name)}
+    # Both of these tasks share the storage used by the selective handoff.
+    for task in ("task_14", "task_20"):
+        states.setdefault(task, "missing")
+    nonterminal = {task: state for task, state in states.items() if state not in ("done", "failed")}
+    workers = backup_workers()
+    return {"idle": not (workers or nonterminal), "workers": workers, "nonterminal": nonterminal}
+
+
+def active_backup():
+    return backup_workers().get("task_14", [])
 
 
 def compose_loop():
@@ -210,8 +237,8 @@ class DSM:
         return {share: cls.subvolume(Path("/volume1") / share)["UUID"] for share in SHARES}
 
     @staticmethod
-    def active_backup():
-        return active_backup()
+    def backup_activity():
+        return backup_activity()
 
     @staticmethod
     def compose_loop():
@@ -248,9 +275,16 @@ def original_generation(actual, original, stopped):
             raise RuntimeError("MinIO cohort changed during the snapshot handoff: " + name)
 
 
+def require_idle_backup(ops):
+    activity = ops.backup_activity()
+    if not activity["idle"]:
+        raise RuntimeError("Hyper Backup is busy or its state is unknown: " + json.dumps(activity, sort_keys=True))
+
+
 def preflight(ops):
-    if not ops.dockerd() or ops.active_backup():
-        raise RuntimeError("Docker is unavailable or another Task 14 operation is active")
+    require_idle_backup(ops)
+    if not ops.dockerd():
+        raise RuntimeError("Docker is unavailable")
     baseline = ops.docker_state()
     if any(not running or health != "healthy" for _, running, _, health in baseline.values()):
         raise RuntimeError("MinIO cohort must be running and healthy")
@@ -316,6 +350,7 @@ def quiesce_and_prove(ops, original, touched, launched, snapshot_log, parents, d
     stopped = set()
     for group, grace in ((INGRESS, 15), (NODES, 25)):
         ops.check_cancelled()
+        require_idle_backup(ops)
         loop = ops.compose_loop()
         remaining = deadline - ops.clock()
         if loop or remaining <= grace + 5:
@@ -326,8 +361,9 @@ def quiesce_and_prove(ops, original, touched, launched, snapshot_log, parents, d
         original_generation(ops.docker_state(deadline), original, stopped)
 
     ops.check_cancelled()
-    if ops.active_backup() or ops.compose_loop() or ops.clock() >= deadline:
-        raise RuntimeError("Task 14 or the Compose loop became active, or the snapshot window expired")
+    require_idle_backup(ops)
+    if ops.compose_loop() or ops.clock() >= deadline:
+        raise RuntimeError("The Compose loop resumed or the snapshot window expired")
     start = ops.wall()
     worker = ops.launch()
     launched.append((worker, start))
@@ -371,9 +407,13 @@ def complete_backup(ops, worker, start, version, tail):
             if worker.returncode != 0:
                 break
             if published:
-                final, result, error = ops.backup_version()
-                if final > version and result == "done" and error == "0":
-                    return final
+                try:
+                    final, result, error = ops.backup_version()
+                except (OSError, RuntimeError, KeyError, ValueError):
+                    pass
+                else:
+                    if final > version and result in ("done", "version_deleting") and error == "0":
+                        return final, result
             if terminal_by is None:
                 terminal_by = ops.clock() + 15
             if ops.clock() >= terminal_by:
@@ -392,7 +432,8 @@ def run_selective(ops, receipt):
         parents = ops.parents()
         with ops.logs() as snapshots, ops.completion_log() as completion:
             t0 = ops.clock()
-            report.update(status="handoff_failed", stop_requested=ops.wall().isoformat())
+            handoff_started = ops.wall().isoformat()
+            report["status"] = "handoff_failed"
             try:
                 proof = quiesce_and_prove(ops, original, touched, launched, snapshots, parents, t0 + SNAPSHOT_LIMIT)
                 if proof is None:
@@ -405,6 +446,7 @@ def run_selective(ops, receipt):
                     report["status"] = "snapshot_deadline"
             finally:
                 if touched:
+                    report["stop_requested"] = handoff_started
                     report["recovery_started_after_seconds"] = round(ops.clock() - t0, 3)
                     try:
                         report["healthy_within_target"] = restore(ops, original, touched, t0, report)
@@ -418,7 +460,9 @@ def run_selective(ops, receipt):
                 worker, start = launched[0]
                 report["backup_pid"] = worker.pid
                 try:
-                    report["backup_version"] = complete_backup(ops, worker, start, version, completion)
+                    report["backup_version"], report["backup_result"] = complete_backup(
+                        ops, worker, start, version, completion,
+                    )
                 except RuntimeError:
                     report["status"] = "backup_failed"
                     raise
@@ -446,14 +490,18 @@ def show_plan(cfg, ops, rollback):
     if payload["mode"] == "legacy":
         payload["command"] = ["/bin/bash", str(LEGACY)]
     else:
-        baseline = ops.docker_state()
-        payload.update(dockerd_active=ops.dockerd(), cohort=baseline, active_task14_pids=ops.active_backup(),
-                       active_minio_compose_pids=ops.compose_loop(), source_uuids=ops.parents(),
-                       stop=[[DOCKER, "stop", "-t", str(grace), *[baseline[n][0] for n in group]]
-                             for group, grace in ((INGRESS, 15), (NODES, 25))],
-                       backup=list(COMMAND),
-                       recover=[[DOCKER, "start", *[baseline[n][0] for n in group]] for group in (NODES, INGRESS)],
+        activity = ops.backup_activity()
+        payload.update(active_task14_pids=activity["workers"].get("task_14", []),
+                       hyper_backup_admission=activity, backup=list(COMMAND),
                        snapshot_deadline_seconds=SNAPSHOT_LIMIT, healthy_target_seconds=HEALTH_LIMIT)
+        if activity["idle"]:
+            baseline = ops.docker_state()
+            payload.update(dockerd_active=ops.dockerd(), cohort=baseline,
+                           active_minio_compose_pids=ops.compose_loop(), source_uuids=ops.parents(),
+                           stop=[[DOCKER, "stop", "-t", str(grace), *[baseline[n][0] for n in group]]
+                                 for group, grace in ((INGRESS, 15), (NODES, 25))],
+                           recover=[[DOCKER, "start", *[baseline[n][0] for n in group]]
+                                    for group in (NODES, INGRESS)])
     print(json.dumps(payload, indent=2, sort_keys=True))
 
 
