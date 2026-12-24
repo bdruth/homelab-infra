@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -79,6 +80,38 @@ class StandbyHealthTest(unittest.TestCase):
         _, _, due = watch.evaluate(state, dict(restarted, boot="new-boot"), 340)
         self.assertEqual(due, [])
 
+    def test_backup_recovery_with_restamped_inactive_enter(self):
+        old = dict(HEALTHY, daemon="50000000")
+        state, _, _ = watch.evaluate({}, old, 80)
+        planned = dict(old, generation=None, health="unavailable", maintenance=True,
+                       worker_running=True, inactive_epoch="200000000")
+        state, _, _ = watch.evaluate(state, planned, 220)
+        returned = dict(HEALTHY, daemon="1254000000", generation="standby/return",
+                        health="unhealthy", inactive_epoch="1253992000", completed_backup=(201, 1191))
+        recovered, condition, due = watch.evaluate(state, returned, 1300)
+        self.assertEqual((condition, due), ("startup", []))
+        self.assertNotIn("expected_inactive", recovered)
+        later_restart = dict(returned, daemon="1305000000", generation="standby/restart-again")
+        _, _, due = watch.evaluate(recovered, later_restart, 1350)
+        self.assertEqual(due, ["restarted"])
+        for completed in ((25, 1191), (201, 1000), None):
+            with self.subTest(completed=completed):
+                _, _, due = watch.evaluate(state, dict(returned, completed_backup=completed), 1300)
+                self.assertEqual(due, ["restarted"])
+
+    def test_task14_end_receipt_uses_only_a_completed_interval(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = Path(temporary) / "backup.last"
+            result.write_text(
+                '[task_14]\nstart_time="1201"\nend_time="2191"\n'
+                '[task_20]\nstart_time="1100"\nend_time="2190"\n'
+            )
+            self.assertEqual(watch.completed_task14(result, 1000), (201, 1191))
+            result.write_text("[task_14]\nstart_time=1201\nend_time=1201\n")
+            self.assertIsNone(watch.completed_task14(result, 1000))
+            result.write_text("[task_20]\nstart_time=1201\nend_time=2191\n")
+            self.assertIsNone(watch.completed_task14(result, 1000))
+
     def test_only_matching_native_task_and_interval_admit_maintenance(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -119,11 +152,52 @@ class StandbyHealthTest(unittest.TestCase):
                 watch.main()
                 with self.assertRaises(subprocess.CalledProcessError):
                     watch.main()
+                state = json.loads((Path(temporary) / "state.json").read_text())
+                self.assertEqual((state["condition"], state["pending"]), ("unhealthy", ["unhealthy"]))
+                self.assertTrue(state["notified"])
                 watch.main()
                 watch.main()
         self.assertEqual(send.call_count, 2)
         self.assertEqual(send.call_args.args, (watch.NOTIFY, "@administrators", "AgentsView standby",
                                                watch.CONDITIONS["unhealthy"][1]))
+
+    def test_restart_delivery_failure_keeps_the_new_generation_and_retries_once(self):
+        restarted = dict(HEALTHY, daemon="new-daemon", generation="standby/restart")
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(watch, "STATE_DIR", Path(temporary)), \
+                    patch.object(sys, "argv", ["watch"]), \
+                    patch.object(watch.time, "monotonic", side_effect=[1, 10, 11, 12]), \
+                    patch.object(watch, "observe", side_effect=[HEALTHY, restarted, restarted, restarted]), \
+                    patch.object(watch, "command", side_effect=[OSError("notifier unavailable"), ""]) as send:
+                watch.main()
+                with self.assertRaises(OSError):
+                    watch.main()
+                state_path = Path(temporary) / "state.json"
+                state = json.loads(state_path.read_text())
+                self.assertEqual(state["generation"], restarted["generation"])
+                self.assertEqual(state["pending"], ["restarted"])
+                watch.main()
+                watch.main()
+                self.assertEqual(json.loads(state_path.read_text())["pending"], [])
+        self.assertEqual(send.call_count, 2)
+
+    def test_recovery_discards_a_pending_condition_alert(self):
+        state, _, _ = watch.evaluate({}, HEALTHY, 1)
+        unhealthy = dict(HEALTHY, health="unhealthy")
+        state, _, _ = watch.evaluate(state, unhealthy, 20)
+        state, _, _ = watch.evaluate(state, unhealthy, 920)
+        state["pending"] = ["unhealthy"]
+        with tempfile.TemporaryDirectory() as temporary:
+            state_path = Path(temporary) / "state.json"
+            state_path.write_text(json.dumps(state))
+            with patch.object(watch, "STATE_DIR", Path(temporary)), \
+                    patch.object(sys, "argv", ["watch"]), \
+                    patch.object(watch.time, "monotonic", return_value=950), \
+                    patch.object(watch, "observe", return_value=HEALTHY), \
+                    patch.object(watch, "command") as send:
+                watch.main()
+            send.assert_not_called()
+            self.assertEqual(json.loads(state_path.read_text())["pending"], [])
 
 
 if __name__ == "__main__":
