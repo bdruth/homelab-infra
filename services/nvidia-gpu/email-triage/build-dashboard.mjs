@@ -14,6 +14,8 @@ SELECT now() AS snapshot,
   ${optional('inbox_archive_health', 'SELECT to_jsonb(a)::text AS v FROM email_triage_rollout.inbox_archive_health a')}::jsonb AS archive,
   (SELECT count(*) FROM email_triage_rollout.alert WHERE state = 'sent') AS alerts_sent,
   ${optional('label_sync_failures', 'SELECT count(*)::text AS v FROM email_triage_rollout.label_sync_failures')}::int AS label_failures,
+  ${optional('workflow_failure', `SELECT count(*)::text AS v FROM email_triage_rollout.workflow_failure
+   WHERE recorded_at >= now() - interval '24 hours'`)}::int AS workflow_failures,
   (SELECT count(*) FROM email_triage_rollout.message
    WHERE is_live AND reviewed_at >= now() - interval '24 hours') AS reviewed_today,
   (SELECT count(*) FROM email_triage_rollout.message) AS total_messages,
@@ -70,6 +72,8 @@ function renderDashboard(data) {
       : ['Messages in the ledger', count(data.total_messages)],
   ];
   const ops = [
+    known(data.workflow_failures) ? count(data.workflow_failures) + ' recorded workflow failures in 24h'
+      : 'Workflow failure tracking unavailable',
     'Gmail checkpoint ' + date(h.last_live_checkpoint),
     'Newest message ' + date(data.newest_message),
     known(archive) ? count(archive.remaining) + ' archives pending' : 'Archiving not set up',
@@ -107,14 +111,17 @@ footer{font-size:.85rem;color:var(--muted);margin-top:20px}
 <header><div><h1>Gmail triage</h1><p>${escape(status)}</p></div><p class="muted">Updated ${escape(date(data.snapshot))}</p></header>
 <div class="stats">${stats.map(([label,value]) => '<div class="stat"><strong>' + escape(value)
   + '</strong><span>' + escape(label) + '</span></div>').join('')}</div>
-<div class="ops">${ops.map(item => '<span>' + escape(item) + '</span>').join('')}</div>
 <section class="panel"><div class="panel-title"><h2>Needs Attention · ${count(data.attention.length)}</h2>
 <a href="https://mail.google.com/mail/#label/Needs%20Attention" target="_blank" rel="noopener noreferrer">Open Gmail label ↗</a></div>
 ${table(data.attention, false)}</section>
-<details class="panel" open><summary><h2>Processing failures · ${count(failures.length)}</h2></summary>
-<p class="guide">The workflow could not complete these reviews. New mail appears first.</p>${table(failures, true)}</details>
 <details class="panel"><summary><h2>Separate review · ${count(uncertain.length)}</h2></summary>
 <p class="guide">The workflow could not determine whether these messages still need action. New mail appears first.</p>${table(uncertain, true)}</details>
+<section aria-labelledby="pipeline-heading">
+<h2 id="pipeline-heading">Pipeline health</h2>
+<div class="ops">${ops.map(item => '<span>' + escape(item) + '</span>').join('')}</div>
+<details class="panel" open><summary><h2>Processing failures · ${count(failures.length)}</h2></summary>
+<p class="guide">The workflow could not complete these reviews. New mail appears first.</p>${table(failures, true)}</details>
+</section>
 <footer>Refresh this page for current counts. Gmail actions leave the original review record in place.</footer>
 </main></body></html>`;
 }
