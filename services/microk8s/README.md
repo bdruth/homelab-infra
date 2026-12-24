@@ -22,45 +22,45 @@ This Ansible role installs and configures MicroK8s, a lightweight Kubernetes dis
 
 ### Main Configuration
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `install_microk8s` | `false` | Enable MicroK8s installation |
-| `microk8s_channel` | `"1.36/stable"` | Snap channel for fresh MicroK8s installations |
-| `microk8s_kubectl_alias` | `true` | Create kubectl alias for convenience |
-| `microk8s_auto_start` | `true` | Auto-start MicroK8s after reboot |
+| Variable                 | Default         | Description                                   |
+| ------------------------ | --------------- | --------------------------------------------- |
+| `install_microk8s`       | `false`         | Enable MicroK8s installation                  |
+| `microk8s_channel`       | `"1.36/stable"` | Snap channel for fresh MicroK8s installations |
+| `microk8s_kubectl_alias` | `true`          | Create kubectl alias for convenience          |
+| `microk8s_auto_start`    | `true`          | Auto-start MicroK8s after reboot              |
 
 ### Add-ons Configuration
 
-| Variable | Default | Description |
-|----------|---------|-------------|
+| Variable                  | Default                       | Description               |
+| ------------------------- | ----------------------------- | ------------------------- |
 | `microk8s_addons_enabled` | `["dns", "hostpath-storage"]` | List of add-ons to enable |
 
 ### Logging Configuration
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `microk8s_syslog_enabled` | `true` | Enable syslog forwarding |
-| `microk8s_syslog_server` | `"graylog-direct.cusack-ruth.name"` | Syslog server hostname |
-| `microk8s_syslog_port` | `5140` | Syslog server port |
-| `microk8s_syslog_protocol` | `"udp"` | Syslog protocol |
+| Variable                   | Default                             | Description              |
+| -------------------------- | ----------------------------------- | ------------------------ |
+| `microk8s_syslog_enabled`  | `true`                              | Enable syslog forwarding |
+| `microk8s_syslog_server`   | `"graylog-direct.cusack-ruth.name"` | Syslog server hostname   |
+| `microk8s_syslog_port`     | `5140`                              | Syslog server port       |
+| `microk8s_syslog_protocol` | `"udp"`                             | Syslog protocol          |
 
 ### Fluent Bit Logging
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `microk8s_fluentbit_enabled` | `false` | Deploy the fluent-bit DaemonSet |
-| `microk8s_fluentbit_namespace` | `"logging"` | Namespace for fluent-bit resources |
-| `microk8s_fluentbit_image` | `"fluent/fluent-bit:4.0.5"` | Container image for fluent-bit |
-| `microk8s_fluentbit_gelf_host` | `"graylog-direct.cusack-ruth.name"` | GELF output host |
-| `microk8s_fluentbit_gelf_port` | `12201` | GELF output port |
+| Variable                       | Default                             | Description                        |
+| ------------------------------ | ----------------------------------- | ---------------------------------- |
+| `microk8s_fluentbit_enabled`   | `false`                             | Deploy the fluent-bit DaemonSet    |
+| `microk8s_fluentbit_namespace` | `"logging"`                         | Namespace for fluent-bit resources |
+| `microk8s_fluentbit_image`     | `"fluent/fluent-bit:4.0.5"`         | Container image for fluent-bit     |
+| `microk8s_fluentbit_gelf_host` | `"graylog-direct.cusack-ruth.name"` | GELF output host                   |
+| `microk8s_fluentbit_gelf_port` | `12201`                             | GELF output port                   |
 
 Both GELF outputs limit TCP connection reuse to four cycles so they reconnect
 periodically and pick up changes to the Graylog DNS alias.
 
 ### Network Configuration
 
-| Variable | Default | Description |
-|----------|---------|-------------|
+| Variable               | Default         | Description                                   |
+| ---------------------- | --------------- | --------------------------------------------- |
 | `microk8s_enable_ipv6` | `auto-detected` | Enable IPv6 support (auto-detected from host) |
 
 ## Dependencies

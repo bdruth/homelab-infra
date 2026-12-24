@@ -1,6 +1,6 @@
-Before responding to the user's request, follow the Task Startup Procedure.
-
 # Task Startup Procedure
+
+Before responding to the user's request, follow the Task Startup Procedure.
 
 For every new task, always follow this exact sequence:
 

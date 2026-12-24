@@ -15,9 +15,9 @@ This is distinct from the Tailscale usage already embedded in the `dnsdist` role
 
 ### Required Variables
 
-| Variable            | Default | Description                                                                 |
-| ------------------- | ------- | ---------------------------------------------------------------------------|
-| `tailscale_authkey`  | none    | Tailscale auth key. Must be supplied via inventory/host_vars for the host using this role -- it is a secret and is never set as a default. |
+| Variable            | Default | Description                                                                                                                                |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tailscale_authkey` | none    | Tailscale auth key. Must be supplied via inventory/host_vars for the host using this role -- it is a secret and is never set as a default. |
 
 ### Optional Variables
 
