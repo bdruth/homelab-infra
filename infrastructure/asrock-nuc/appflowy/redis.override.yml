@@ -1,0 +1,9 @@
+---
+services:
+  redis:
+    image: docker.io/library/redis:8.10.5-trixie@sha256:94196287a8473df14770b5445be82d24b6ae204cdf0212d09c4339b18b8bf847
+    volumes:
+      - redis_data:/data
+
+volumes:
+  redis_data: {}
