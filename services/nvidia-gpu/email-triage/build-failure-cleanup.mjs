@@ -1,3 +1,4 @@
+import { rolloutErrorSettings } from './rollout-error-settings.mjs';
 // Close unresolved reviews (processing failures and separate review) for messages that are no longer in the Inbox.
 const [readCredentialId, postgresId, schema = 'email_triage'] = process.argv.slice(2);
 if (!readCredentialId || !postgresId || !/^[a-z][a-z0-9_]*$/.test(schema)) {
@@ -65,7 +66,7 @@ const connections = Object.fromEntries([
 
 const settings = {
   executionOrder: 'v1', executionTimeout: 90, timezone: 'America/Chicago',
-  saveDataErrorExecution: 'none', saveDataSuccessExecution: 'none',
+  ...rolloutErrorSettings(), saveDataSuccessExecution: 'none',
   saveExecutionProgress: false, saveManualExecutions: false,
 };
 console.log(JSON.stringify({name: 'Email triage - close reviews that left the Inbox', nodes, connections, settings}));
