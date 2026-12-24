@@ -1,0 +1,51 @@
+---
+name: Runner cache and artifact probe
+
+"on":
+  push:
+    branches: [probe/gitea-runner-621-cache]
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    steps:
+      - name: Create the test fixture
+        run: |
+          mkdir -p runner-probe
+          printf '%s\n' 'Gitea runner fixture' > runner-probe/marker.txt
+      - name: Save the fixture in the cache
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: runner-probe
+          key: runner-probe-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload the fixture artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runner-probe
+          path: runner-probe/marker.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  restore:
+    needs: store
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    steps:
+      - name: Restore the cached fixture
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: runner-probe
+          key: runner-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Download the fixture artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: runner-probe
+          path: runner-artifact
+      - name: Verify both copies
+        run: |
+          printf '%s\n' 'Gitea runner fixture' | cmp - runner-probe/marker.txt
+          cmp runner-probe/marker.txt runner-artifact/marker.txt
