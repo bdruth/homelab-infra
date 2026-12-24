@@ -297,14 +297,16 @@ agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
     `agentSessions.import` over T3's `/ws` RPC, and then revokes the token.
     These are internal T3 interfaces, so a T3 update can break this.
   - T3 only imports transcripts changed in the last 30 days, so the
-    restored transcript's modification time is set to now. The content
-    is not changed.
+    restored transcript's modification time is set to now.
   - The import covers the whole project. Other recent sessions from that
     folder, such as `codex exec` runs, come in with it.
   - T3 resumes an imported session under its own id. A Claude session
     from another machine, or one given `--fork`, is copied under a new
-    id, as `--at` does, and the original is not placed. A Codex session
-    from another machine needs `--in-place`.
+    id, as `--at` does, and the original is not placed. When `--cwd` or
+    home-directory mapping selects a different local project directory,
+    the Claude copy uses that directory in its working-directory metadata
+    so T3 can find the project. A Codex session from another machine needs
+    `--in-place`.
   - T3 skips a Claude session without a real model reply, so a branch
     before the first reply stops with an error and leaves nothing behind.
   - T3 keeps every message of an imported Codex session and gives up past
