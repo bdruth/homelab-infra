@@ -1,3 +1,4 @@
+import { rolloutErrorSettings } from './rollout-error-settings.mjs';
 const [readCredentialId, writeCredentialId, postgresId] = process.argv.slice(2);
 if (!readCredentialId || !writeCredentialId || readCredentialId === writeCredentialId || !postgresId) {
   throw new Error('Pass separate Gmail read and label writer credential IDs, and the PostgreSQL credential ID.');
@@ -75,7 +76,7 @@ connections['Still in the Inbox'] = {main: [
 
 const settings = {
   executionOrder: 'v1', executionTimeout: 90, timezone: 'America/Chicago',
-  saveDataErrorExecution: 'none', saveDataSuccessExecution: 'none',
+  ...rolloutErrorSettings(), saveDataSuccessExecution: 'none',
   saveExecutionProgress: false, saveManualExecutions: false,
 };
 console.log(JSON.stringify({name: 'Email triage - archive reviewed routine mail', nodes, connections, settings}));

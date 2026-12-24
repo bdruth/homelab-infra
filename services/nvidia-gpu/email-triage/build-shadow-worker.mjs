@@ -1,3 +1,4 @@
+import { rolloutErrorSettings } from './rollout-error-settings.mjs';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { canKeepQuietAfterFirstPass, categories, classifyResponse, classifyReviewedWindows, deadlineIsToday, instructions, prepare, shouldRetryHttp } from './classifier.mjs';
@@ -258,7 +259,7 @@ return {json: quiet ? {id: item.id, token: item.token, category: 'routine', reas
 const settings = {
   executionOrder: 'v1',
   executionTimeout: serialFirstPass ? 180 : 3420,
-  saveDataErrorExecution: 'none',
+  ...rolloutErrorSettings(),
   saveDataSuccessExecution: 'none',
   saveExecutionProgress: false,
   saveManualExecutions: false,

@@ -1,3 +1,4 @@
+import { rolloutErrorSettings } from './rollout-error-settings.mjs';
 import {randomUUID} from 'node:crypto';
 
 const [postgresId, pushoverId] = process.argv.slice(2);
@@ -49,7 +50,7 @@ const connections = {
 };
 const settings = {
   executionOrder: 'v1', executionTimeout: 45, timezone: 'America/Chicago',
-  saveDataErrorExecution: 'none', saveDataSuccessExecution: 'none',
+  ...rolloutErrorSettings(), saveDataSuccessExecution: 'none',
   saveExecutionProgress: false, saveManualExecutions: false,
 };
 console.log(JSON.stringify({name: 'Email triage - notify on Needs Attention', nodes, connections, settings}));

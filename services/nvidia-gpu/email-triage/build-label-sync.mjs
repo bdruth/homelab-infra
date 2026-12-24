@@ -1,3 +1,4 @@
+import { rolloutErrorSettings } from './rollout-error-settings.mjs';
 import { planLabelSync, reconcileLabelRemoval } from './label-sync.mjs';
 
 const [readCredentialId, writeCredentialId, postgresId, labelId] = process.argv.slice(2);
@@ -91,7 +92,7 @@ connections['Should add Needs Attention'] = {
 };
 const settings = {
   executionOrder: 'v1', executionTimeout: 90, timezone: 'America/Chicago',
-  saveDataErrorExecution: 'none', saveDataSuccessExecution: 'none',
+  ...rolloutErrorSettings(), saveDataSuccessExecution: 'none',
   saveExecutionProgress: false, saveManualExecutions: false,
 };
 console.log(JSON.stringify({name: 'Email triage - reconcile Needs Attention Gmail label', active: false, nodes, connections, settings}, null, 2));

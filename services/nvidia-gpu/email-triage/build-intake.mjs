@@ -1,3 +1,4 @@
+import { rolloutErrorSettings } from './rollout-error-settings.mjs';
 import { planIntake, unpackPage } from './intake.mjs';
 
 const [stream, gmailId, postgresId] = process.argv.slice(2);
@@ -107,7 +108,7 @@ connections['Page has message IDs'] = {
 const settings = {
   executionOrder: 'v1',
   executionTimeout: 110,
-  saveDataErrorExecution: 'none',
+  ...rolloutErrorSettings(),
   saveDataSuccessExecution: 'none',
   saveExecutionProgress: false,
   saveManualExecutions: false,
