@@ -1,0 +1,14 @@
+# Load before the packaged rsyslog policy and match only syslog.
+/var/log/syslog {
+    ignoreduplicates
+    daily
+    rotate 35
+    missingok
+    notifempty
+    compress
+    delaycompress
+    sharedscripts
+    postrotate
+        /usr/lib/rsyslog/rsyslog-rotate
+    endscript
+}
