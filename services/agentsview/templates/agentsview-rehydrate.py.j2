@@ -209,13 +209,16 @@ def prompt_text(entry):
     return "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
 
 
-def branch_claude(transcript, point, project_dir, old_id, sidecars):
+def branch_claude(transcript, point, project_dir, old_id, sidecars, cwd_mapping=None):
     """Write the transcript prefix ending at `point` as a new session.
 
     With no point the whole transcript is copied. `sidecars` lists
     (directory, "project" or "history") pairs: the session's subagents and
     tool results, and its /rewind checkpoints, which Claude looks up by
     session id, so the new session gets its own copies.
+
+    For a T3 copy in a different directory, cwd_mapping is the archived and
+    local cwd. T3 discovers the project from the transcript records.
 
     Returns (new session id, prompt to send again or None, note).
     """
@@ -229,10 +232,21 @@ def branch_claude(transcript, point, project_dir, old_id, sidecars):
     new_id = str(uuidlib.uuid4())
     old_field = re.compile(rb'("sessionId"\s*:\s*")' + re.escape(old_id.encode()) + rb'"')
     replacement = rb'\g<1>' + new_id.encode() + b'"'
-    body = b"\n".join(old_field.sub(replacement, line) for line in lines[:cut] if line.strip())
     os.makedirs(project_dir, exist_ok=True)
     with open(os.path.join(project_dir, new_id + ".jsonl"), "wb") as f:
-        f.write(body + b"\n")
+        for line in lines[:cut]:
+            if not line.strip():
+                continue
+            line = old_field.sub(replacement, line)
+            if cwd_mapping:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    record = None
+                if isinstance(record, dict) and record.get("cwd") == cwd_mapping[0]:
+                    record["cwd"] = cwd_mapping[1]
+                    line = json.dumps(record).encode("utf-8")
+            f.write(line + b"\n")
     for src, kind in sidecars:
         if kind == "project":
             dst = os.path.join(project_dir, new_id)
@@ -347,7 +361,8 @@ def choose_mode(args, match):
 def rehydrate_claude(rsync, match, staging, args, mode):
     transcript = fetch(rsync, match["path"], staging)
     uuid = os.path.basename(transcript)[: -len(".jsonl")]
-    cwd = local_cwd(original_cwd(transcript, "claude"), args.cwd)
+    archived_cwd = original_cwd(transcript, "claude")
+    cwd = local_cwd(archived_cwd, args.cwd)
     project = re.sub(r"[^A-Za-z0-9]", "-", cwd)
     if len(project) > 200:
         die("working directory path is too long for Claude's project folder naming: %s" % cwd)
@@ -360,7 +375,8 @@ def rehydrate_claude(rsync, match, staging, args, mode):
             (fetch(rsync, rel + "/", staging), "history" if "/claude/file-history/" in rel else "project")
             for rel in match["sidecars"]
         ]
-        new_id, prompt, note = branch_claude(transcript, args.point, project_dir, uuid, sidecars)
+        cwd_mapping = (archived_cwd, cwd) if archived_cwd and archived_cwd != cwd else None
+        new_id, prompt, note = branch_claude(transcript, args.point, project_dir, uuid, sidecars, cwd_mapping)
         copy = os.path.join(project_dir, new_id + ".jsonl")
         if not has_model_reply(copy):
             os.remove(copy)
