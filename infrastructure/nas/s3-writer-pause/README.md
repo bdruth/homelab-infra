@@ -79,6 +79,37 @@ the original enablement. Keep the private journal at
 `/var/lib/homelab-tailnet-dns-cutover/timer.json` for recovery if the boot or
 configuration changes during the window.
 
+### MinIO ingress drain
+
+Use `nginx_drain.py` on the Synology host as root with the existing
+`minio-s3-nginx-1` proxy. Save the original worker identities immediately
+before applying the reviewed ingress fence.
+
+```sh
+umask 077
+work=$(mktemp -d)
+python3 nginx_drain.py capture > "$work/nginx-before.json"
+```
+
+After applying the fence through the migration procedure, use fresh
+connections to verify reads still work and writes receive HTTP 503. Pass the
+SHA-256 of the reviewed fence configuration, computed from the staged file
+before it was installed.
+
+```sh
+python3 nginx_drain.py check --before "$work/nginx-before.json" \
+  --expect-config-sha256 "$fence_sha256"
+```
+
+The check requires the same host boot and proxy master, new workers only, the
+expected mounted configuration, and zero in-flight TCP connections to the S3
+and console upstream ports. Exit 1 indicates a failed drain condition. Exit 2
+means the check could not observe or validate its inputs. Repeat the check
+before taking the final source inventory. Keep the write fence in place
+between checks. The remaining admission checks cover direct clients, native
+multipart state, and lifecycle workers. Take the immutable final source
+checkpoint with all MinIO nodes stopped as part of the approved cutover.
+
 ## Restore writer state
 
 ```sh
@@ -93,5 +124,5 @@ Recheck the restored schedules and watch the next ordinary jobs.
 
 ## Regression test
 
-Run `python3 -m unittest -v` from this directory to exercise source changes
-during drain with synthetic workflow and cron state.
+Run `python3 -m unittest -v` from this directory to exercise workflow and
+cron state, the Tailnet DNS timer and state lock, and the ingress drain.
