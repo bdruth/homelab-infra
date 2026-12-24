@@ -1,4 +1,4 @@
-FROM docker.io/library/telegraf:1.40.4@sha256:deb468edbd62e73eff3953115d5896d4edaa80df12b0ca5637b0c776886ebac1
+FROM docker.io/library/telegraf:1.41.0@sha256:f3b7daac8bab37ee375181d33da63a19cdd61e330816a45cdf45898192c04bb7
 
 #RUN sed -i -e's/ main/ main contrib non-free/g' /etc/apt/sources.list && \
 RUN  DEBIAN_FRONTEND=noninteractive apt-get update && \
