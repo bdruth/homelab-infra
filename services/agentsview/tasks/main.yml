@@ -53,6 +53,10 @@
   ansible.builtin.import_tasks: docker_events.yml
   tags: agentsview-events
 
+- name: Monitor the NAS AgentsView standby
+  ansible.builtin.import_tasks: standby_health.yml
+  tags: agentsview-standby-health
+
 - name: Set AgentsView browser URL and trusted origin
   ansible.builtin.lineinfile:
     path: "{{ agentsview_root }}/data/config.toml"
