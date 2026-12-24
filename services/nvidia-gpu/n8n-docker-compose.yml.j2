@@ -71,7 +71,7 @@ services:
 
   qdrant:
     container_name: n8n-qdrant
-    image: "docker.io/qdrant/qdrant:v1.20.3@sha256:8429213d813aadfb69405529ed613147837a092610f25f73624403b5bc929182"
+    image: "docker.io/qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"
     restart: always
     volumes:
       - ${QDRANT_BASE_PATH}:/qdrant/storage
