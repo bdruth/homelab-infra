@@ -9,7 +9,23 @@ Once the original cohort is healthy, a backup that is still running can finish i
 interruption. A definitive success requires a healthy cohort within the target, snapshot proof within the deadline,
 and a new successful Task 14 version.
 
+The receipt records the archive version and its native `backup_result`. A
+successful worker exit, matching completion record, newer successful
+version, and error code zero confirm publication even if DSM already reports
+`version_deleting`. That value reports retention work in progress. See
+[Synology's Hyper Backup rotation documentation][rotation].
+
 The active 90-second MinIO Compose loop blocks selective execution. For the pilot, pause the identified MinIO loop and leave the supervisor enough time to observe 105 seconds without a competing Compose command. The supervisor checks the original container IDs and start times throughout the stop interval.
+
+The selective invocation checks for Hyper Backup workers and nonterminal
+native task states before and after the quiet period, before each stop
+group, and before starting Task 14. Both Task 14 and Task 20 need a
+recognizable idle result. Any native task reporting retention rotation
+blocks admission even if its backup worker has exited. A refusal during
+the stop sequence starts the affected original containers again. The
+dry-run plan lists the worker PIDs and nonterminal states under
+`hyper_backup_admission`. It queries Docker and expands the stop and
+recovery commands once native backup activity is idle.
 
 ## Rehearsal
 
@@ -30,3 +46,5 @@ With the supervisor installed and idle, `/usr/bin/python3 /usr/local/libexec/hom
 --rollback` atomically selects legacy mode for the next Task 19 invocation. The command only changes the supervisor
 configuration. For a full rollback, restore the original Task 19 command in DSM Task Scheduler. The Task 14
 repository and schedule are managed by the existing DSM configuration.
+
+[rotation]: https://kb.synology.com/en-in/DSM/help/HyperBackup/data_backup_settings?version=7
