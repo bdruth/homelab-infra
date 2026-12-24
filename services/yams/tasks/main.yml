@@ -11,7 +11,9 @@
   register: yams_unit
   changed_when: false
   check_mode: false
-  tags: yams-config-directory
+  tags:
+    - yams-config-directory
+    - yams-media-images
 
 - name: Require the existing Ubuntu-22 YAMS service
   ansible.builtin.assert:
@@ -20,7 +22,9 @@
       - "'WorkingDirectory=/opt/yams' in yams_unit.stdout_lines"
       - "'User=bruth' in yams_unit.stdout_lines"
     fail_msg: Expected the existing rootless YAMS service on Ubuntu-22.
-  tags: yams-config-directory
+  tags:
+    - yams-config-directory
+    - yams-media-images
 
 - name: Protect the existing YAMS application configuration directory
   tags: yams-config-directory
@@ -116,6 +120,51 @@
     chdir: /opt/yams
   changed_when: false
   when: yams_postgres_grace.changed and not ansible_check_mode
+
+- name: Pin the YAMS Prowlarr and Bazarr images
+  tags: yams-media-images
+  vars:
+    yams_media_images:
+      prowlarr: lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
+      bazarr: lscr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+  block:
+    - name: Set the pinned image references in the existing Compose file
+      ansible.builtin.lineinfile:
+        path: /opt/yams/docker-compose.yaml
+        regexp: '^    image: lscr[.]io/linuxserver/{{ item.key }}(?:[:@][^ \t#]+)?([ \t]*(?:#.*)?)$'
+        line: '    image: {{ item.value }}\g<1>'
+        backrefs: true
+        owner: bruth
+        group: bruth
+        mode: "0600"
+        backup: true
+      loop: "{{ yams_media_images | dict2items }}"
+      diff: false
+
+    - name: Read the effective media image references # noqa: command-instead-of-module
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - bruth
+          - --
+          - /usr/bin/docker
+          - compose
+          - config
+          - --images
+          - prowlarr
+          - bazarr
+        chdir: /opt/yams
+      register: yams_effective_media_images
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Require the pinned images in the effective Compose project
+      ansible.builtin.assert:
+        that:
+          - item.value in yams_effective_media_images.stdout_lines
+      loop: "{{ yams_media_images | dict2items }}"
+      when: not ansible_check_mode
 
 - name: Create the YAMS service drop-in directory
   ansible.builtin.file:
