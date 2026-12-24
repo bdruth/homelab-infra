@@ -1,8 +1,10 @@
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -22,6 +24,31 @@ HEALTHY = {
 
 
 class StandbyHealthTest(unittest.TestCase):
+    def test_notification_package_registers_the_monitor_key(self):
+        builder_path = (
+            SCRIPT.parents[3] / "infrastructure/nas/agentsview-notifications/build-package.py"
+        )
+        builder_spec = importlib.util.spec_from_file_location("notification_package", builder_path)
+        builder = importlib.util.module_from_spec(builder_spec)
+        builder_spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "notices.spk"
+            builder.build(package)
+            with tarfile.open(package) as archive:
+                privilege = json.load(archive.extractfile("conf/privilege"))
+                resource = json.load(archive.extractfile("conf/resource"))
+                payload = archive.extractfile("package.tgz").read()
+            self.assertEqual(privilege, {"defaults": {"run-as": "package"}})
+            self.assertEqual(set(resource), {"sysnotify"})
+            text_dir = resource["sysnotify"]["texts_dir"]
+            with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+                mail_path = f"{text_dir}/enu/mails"
+                self.assertEqual(archive.getnames(), [mail_path])
+                template = archive.extractfile(mail_path).read().decode()
+            self.assertIn(f"[{watch.NOTIFICATION_KEY}]\n", template)
+            self.assertIn("Target: desktop\n", template)
+            self.assertIn("Desktop: %REASON%\n", template)
+
     def test_unhealthy_after_ready_and_deduplication(self):
         state, _, due = watch.evaluate({}, HEALTHY, 1)
         self.assertEqual(due, [])
@@ -158,8 +185,8 @@ class StandbyHealthTest(unittest.TestCase):
                 watch.main()
                 watch.main()
         self.assertEqual(send.call_count, 2)
-        self.assertEqual(send.call_args.args, (watch.NOTIFY, "@administrators", "AgentsView standby",
-                                               watch.CONDITIONS["unhealthy"][1]))
+        self.assertEqual(send.call_args.args[:3], (watch.NOTIFY, "@administrators", watch.NOTIFICATION_KEY))
+        self.assertEqual(json.loads(send.call_args.args[3]), {"%REASON%": watch.CONDITIONS["unhealthy"][1]})
 
     def test_restart_delivery_failure_keeps_the_new_generation_and_retries_once(self):
         restarted = dict(HEALTHY, daemon="new-daemon", generation="standby/restart")

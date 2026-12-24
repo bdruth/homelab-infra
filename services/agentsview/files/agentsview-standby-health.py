@@ -18,6 +18,7 @@ BACKUP_LOG = Path("/var/packages/HyperBackup/var/log/hyperbackup.log")
 BACKUP_RESULT = Path("/volume1/@appdata/HyperBackup/last_result/backup.last")
 STATE_DIR = Path("/var/lib/agentsview-standby-health")
 NOTIFY = "/usr/syno/bin/synodsmnotify"
+NOTIFICATION_KEY = "HomelabAgentsViewStandby"
 BACKUP_START = re.compile(
     r"^(\S+) \S+ img_backup\[\d+\]: .*Cloud Backup Task has been started: task_ID: 14\s*$"
 )
@@ -237,7 +238,8 @@ def main():
         if condition != previous.get("condition"):
             print("AgentsView standby condition: " + (condition or "clear"), flush=True)
         for alert in pending[:]:
-            command(NOTIFY, "@administrators", "AgentsView standby", CONDITIONS[alert][1])
+            variables = json.dumps({"%REASON%": CONDITIONS[alert][1]})
+            command(NOTIFY, "@administrators", NOTIFICATION_KEY, variables)
             pending.remove(alert)
             save_state(path, state)
             print("AgentsView standby notification sent: " + alert, flush=True)
