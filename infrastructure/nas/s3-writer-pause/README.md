@@ -45,6 +45,40 @@ AppFlowy, previously issued upload URLs, and other S3 clients. Follow the
 applicable. Run `check-held` immediately before final sync and keep the writer
 controls in place through storage verification.
 
+### Tailnet DNS reconciler
+
+Copy the reviewed bundle to a private root-owned directory on the Tailnet DNS
+host and run the commands there as root. The installed resolver backend and
+root-only credentials supply the HTTPS state check. Capture the expected timer
+state before the approved window.
+
+```sh
+umask 077
+work=$(mktemp -d)
+python3 tailnet_dns.py plan > "$work/tailnet-plan.json"
+```
+
+During the window, coordinate manual resolver starts and DNS guest rebuilds
+with the operator holding the storage fence. Pause the timer, allow any running
+oneshot to drain, and check the hold again immediately before final sync.
+
+```sh
+python3 tailnet_dns.py pause --expected-plan "$work/tailnet-plan.json"
+python3 tailnet_dns.py check-held
+```
+
+The hold uses HTTP HEAD on the configured state object and its OpenTofu
+`.tflock`. It accepts HTTP 200 for the state and HTTP 404 for the lock while
+the service stays inactive. A new service invocation, timer restart, pending
+job, boot change, or changed configuration invalidates the hold. Keep the shared
+S3 ingress fence and other writer controls in place through final sync.
+
+After storage verification or rollback, run `python3 tailnet_dns.py restore`.
+The controller starts the timer only if it was initially active and verifies
+the original enablement. Keep the private journal at
+`/var/lib/homelab-tailnet-dns-cutover/timer.json` for recovery if the boot or
+configuration changes during the window.
+
 ## Restore writer state
 
 ```sh
