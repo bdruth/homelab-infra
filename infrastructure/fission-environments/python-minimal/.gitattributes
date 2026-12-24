@@ -1,2 +1,0 @@
-# Preserve the exact archived builder entrypoint, including its trailing space.
-builder/defaultBuildCmd whitespace=-blank-at-eol
