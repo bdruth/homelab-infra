@@ -41,7 +41,7 @@ services:
       driver: journald
 
   redis:
-    image: docker.io/library/redis:8.6.8-alpine3.23@sha256:560c2beb31bcae27bd07dd8579229eb31f38f44627bd9d6eb8debf005b50beb0
+    image: docker.io/library/redis:8.6.10-alpine3.23@sha256:5624857f9a20b7d187dcf8d14b2aa7a5e4bf853ffb8658ceb83b6dfa74d6ab22
     container_name: redis
     volumes:
       - /opt/authelia-lite/redis:/data
