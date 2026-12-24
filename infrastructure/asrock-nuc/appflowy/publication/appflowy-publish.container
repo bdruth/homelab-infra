@@ -4,7 +4,7 @@ After=appflowy-boot.service network-online.target
 Wants=appflowy-boot.service network-online.target
 
 [Container]
-Image=docker.io/library/nginx@sha256:9aa9949a8f50829ed3e3f5e14c95afd99caa00b0b5a5444ded23aca599458add
+Image=docker.io/library/nginx@sha256:144b24fd704def7924df78fac0fc838b95c576bdf332d36884b285eca2a010ad
 Pull=never
 ContainerName=appflowy-publish
 Network=appflowy-cloud_default

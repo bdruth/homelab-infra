@@ -57,7 +57,7 @@ services:
 
   nginx:
     restart: unless-stopped
-    image: docker.io/library/nginx:1.31.10
+    image: docker.io/library/nginx:1.31.11@sha256:144b24fd704def7924df78fac0fc838b95c576bdf332d36884b285eca2a010ad
     container_name: nginx
     volumes:
       - /opt/authelia-lite/data/nginx:/etc/nginx/conf.d:ro
