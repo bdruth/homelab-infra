@@ -10,7 +10,9 @@ mounts.
   mounted filesystem at `/srv/graylog-snapshots`.
 - Supply the existing `graylog.env` and `datanode.env` from the protected host
   backup as root-owned files with mode `0600`.
-- Make the pinned images available locally. The internal bridge is
+- Make the pinned images available locally. Data Node 7.2.3 uses the bundled
+  OpenSearch 2.19.6 distribution at the path set in `create-container.sh`.
+  The internal bridge is
   `graylog-asrock-isolated` (`10.89.7.0/24`, gateway `10.89.7.1`). The edge
   bridge is `graylog-asrock-edge` (`10.89.8.0/24` and
   `fddb:a840:9463:b361::/64`, gateways `10.89.8.1` and

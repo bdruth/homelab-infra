@@ -25,6 +25,7 @@ case "${1:-}" in
       --memory 2304m --memory-swap 2304m --cpus 2 \
       --env-file "$state_dir/datanode.env" \
       --env GRAYLOG_DATANODE_OPENSEARCH_HEAP=768m \
+      --env GRAYLOG_DATANODE_OPENSEARCH_LOCATION=/usr/share/graylog-datanode/dist/opensearch-2.19.6-linux-x64 \
       --env DATANODE_JVM_OPTIONS_FILE=/etc/graylog/datanode/manager.options \
       --volume "$state_dir/manager.options:/etc/graylog/datanode/manager.options:ro" \
       --volume "$state_dir/working/datanode:/var/lib/graylog-datanode" \
@@ -32,7 +33,7 @@ case "${1:-}" in
       --volume /srv/graylog-snapshots/repository:/var/lib/graylog-datanode/snapshot-repository:rw \
       --env GRAYLOG_DATANODE_PATH_REPO=/var/lib/graylog-datanode/snapshot-repository \
       --env HOME=/root \
-      docker.io/graylog/graylog-datanode@sha256:c5ddfe3c9dd3310279620094f23f2c5b039e9204e02477c9abe2c421390a0912
+      docker.io/graylog/graylog-datanode:7.2.3@sha256:3604330012548047bef81044415e6cf2ed52985d953e83a457089fd74c976468
     ;;
   app)
     exec /usr/bin/podman create \
@@ -51,7 +52,7 @@ case "${1:-}" in
       --volume "$compose_dir/graylog.conf:/usr/share/graylog/data/config/graylog.conf:ro" \
       --volume "$compose_dir/plugins/graylog-plugin-push-notification-2.1.0-SNAPSHOT.jar:/usr/share/graylog/plugin/graylog-plugin-push-notification-2.1.0-SNAPSHOT.jar:ro" \
       --env HOME=/usr/share/graylog \
-      docker.io/graylog/graylog@sha256:1c4759b8d71a51fdb5dca2baa5dc9fb15ffb8fd5e9faafed57d7580a894ee69f
+      docker.io/graylog/graylog:7.2.3@sha256:6aa8a8f968b1599118c8d0a11cff39ed0863b93b228ff27811466a46d56ad77a
     ;;
   *)
     printf 'Usage: %s {mongo|node|app}\n' "$0" >&2
