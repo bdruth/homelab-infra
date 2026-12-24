@@ -8,6 +8,9 @@ exclude_paths:
   - .ansible/
   - .pytest_cache/
   - __pycache__/
+  # These runtime inputs are deployed verbatim. Authelia validates its own config.
+  - services/authelia-proxy/files/secrets/configuration.yml
+  - services/authelia-proxy/files/secrets/users_database.yml
 
 # Use default rules
 skip_list: []

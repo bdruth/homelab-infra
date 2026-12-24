@@ -2,7 +2,12 @@
 
 DSM Task Scheduler task 19 currently stops Docker while Hyper Backup task 14 uploads the Docker and recordings shares. The selective supervisor stops the MinIO nginx container first and then the four MinIO nodes. It starts the nodes as soon as Task 14 logs both snapshots and Btrfs confirms that both are fresh, read-only snapshots of the expected shares. It starts nginx after the nodes are running.
 
-The 120-second snapshot deadline and the 180-second health target both start at the first stop attempt. The supervisor requests recovery if proof is missing, the backup exits early, or the Compose loop restarts the original cohort. It retries failed start requests and records the outcome in `/var/lib/homelab-docker-backup/last.json`. Once the original cohort is healthy, a backup that is still running can finish independently of the MinIO interruption. A definitive success requires a healthy cohort within the target, snapshot proof within the deadline, and a new successful Task 14 version.
+The 120-second snapshot deadline and the 180-second health target both start at the first stop attempt. The
+supervisor requests recovery if proof is missing, the backup exits early, or the Compose loop restarts the original
+cohort. It retries failed start requests and records the outcome in `/var/lib/homelab-docker-backup/last.json`.
+Once the original cohort is healthy, a backup that is still running can finish independently of the MinIO
+interruption. A definitive success requires a healthy cohort within the target, snapshot proof within the deadline,
+and a new successful Task 14 version.
 
 The active 90-second MinIO Compose loop blocks selective execution. For the pilot, pause the identified MinIO loop and leave the supervisor enough time to observe 105 seconds without a competing Compose command. The supervisor checks the original container IDs and start times throughout the stop interval.
 
@@ -21,4 +26,7 @@ Both commands only inspect DSM. The second verifies the bundled legacy script ag
 
 The bundled `legacy-task19.sh` is the original script extracted from the existing task 19 scheduler record. The supplied configuration starts in legacy mode. Before enabling selective mode, save and verify the installer copy of the original DSM scheduler command.
 
-With the supervisor installed and idle, `/usr/bin/python3 /usr/local/libexec/homelab-docker-backup/run.py --apply --rollback` atomically selects legacy mode for the next Task 19 invocation. The command only changes the supervisor configuration. For a full rollback, restore the original Task 19 command in DSM Task Scheduler. The Task 14 repository and schedule are managed by the existing DSM configuration.
+With the supervisor installed and idle, `/usr/bin/python3 /usr/local/libexec/homelab-docker-backup/run.py --apply
+--rollback` atomically selects legacy mode for the next Task 19 invocation. The command only changes the supervisor
+configuration. For a full rollback, restore the original Task 19 command in DSM Task Scheduler. The Task 14
+repository and schedule are managed by the existing DSM configuration.

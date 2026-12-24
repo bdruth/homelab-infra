@@ -252,15 +252,13 @@ the managed block and `cursor_secret` was rotated. The earlier file is
 `~/.local/bin/agentsview-rehydrate` on every uploader restores a session
 from the raw archive so Claude or Codex can resume it:
 
-```bash
-agentsview-rehydrate <session id, codex:<id>, or an AgentsView URL>
-agentsview-rehydrate <id> --print       # restore, print the resume command
-agentsview-rehydrate <id> --cwd ~/src/x # original directory missing here
-agentsview-rehydrate <id> --at 234      # branch at AgentsView message 234
-agentsview-rehydrate "<a message's Resume command>"  # same, pasted
-agentsview-rehydrate "https://agentsview.cusack-ruth.name/...?msg=234"
-agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
-```
+    agentsview-rehydrate <session id, codex:<id>, or an AgentsView URL>
+    agentsview-rehydrate <id> --print       # restore, print the resume command
+    agentsview-rehydrate <id> --cwd ~/src/x # original directory missing here
+    agentsview-rehydrate <id> --at 234      # branch at AgentsView message 234
+    agentsview-rehydrate "<a message's Resume command>"  # same, pasted
+    agentsview-rehydrate "https://agentsview.cusack-ruth.name/...?msg=234"
+    agentsview-rehydrate <id> --t3          # restore, then open it in T3 Code
 
 - It restores from the raw files, not from AgentsView's database, so the
   transcript is byte for byte what the original wrote. For Claude it also
