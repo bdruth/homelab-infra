@@ -13,7 +13,8 @@ On a Proxmox node with enough free space on `local`, select a verified archive a
 )
 ```
 
-Use `pct config "$restored_ctid"` before booting. Remove the inherited `netN` entries and any `hookscript` with `pct set "$restored_ctid" --delete "$key"`. Verify that the guest is unprivileged, has no device passthrough or custom LXC settings, and uses its own distinct `local` raw disks for `rootfs` and `mp0`. The expected `mp0` path is `/opt/wakapi` or `/opt/matterbridge`. Boot the disconnected guest with `pct start "$restored_ctid"`.
+Use `pct config "$restored_ctid"` before booting. Remove the inherited `netN` entries and any `hookscript` with `pct set "$restored_ctid" --delete "$key"`. Verify that the guest is unprivileged, has no device passthrough or custom LXC settings, and uses its own distinct `local` raw disks for `rootfs` and `mp0`. The expected `mp0` path is `/opt/wakapi` or `/opt/matterbridge`.
+Boot the disconnected guest with `pct start "$restored_ctid"`.
 
 ## Check and repair directory metadata
 
