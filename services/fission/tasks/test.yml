@@ -32,6 +32,7 @@
     cmd: "fission version"
   register: fission_version_output
   changed_when: false
+  check_mode: false
   when: fission_cli_install | bool
 
 - name: Assert Fission CLI version is correct
