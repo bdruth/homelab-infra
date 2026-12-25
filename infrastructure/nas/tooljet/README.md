@@ -97,6 +97,34 @@ missing source. The candidate's data migration
 `confirmationMessage` with an empty string. Compare that specific transformation
 for each affected query and investigate every other option or source change.
 
+### ToolJet CE 3.21.106 archive replay
+
+The Dec 24, 2026 8:45 p.m. CST PostgreSQL checkpoint passed physical backup
+verification and started on PostgreSQL 16.16 in disconnected GTi scratch. The
+same bridge path advanced the database from 161 to 319 to 533 migrations.
+The stock ToolJet CE `3.21.106-ce-lts` image used the startup override above
+and advanced it to 539. Use the verified Linux AMD64 image
+`docker.io/tooljet/tooljet-ce@sha256:212e8c425955d820ebdd1a5c798e223e878c4533376b50564ef8ff7c0b8be46d`.
+
+The archived database recorded six migrations during the final hop. In addition
+to the five release additions, it recorded
+`1793300000000-CleanupLegacyBranchModel`, whose compiled file is identical in
+both images. The retired tables and columns were already absent and there were
+no branchless rows to repair. The retained branch rows matched, and the new
+commit-tracking columns held their expected defaults. All three apps, the
+workspace table, and the reconciled query and source relationships matched.
+The archived copy had zero Form components and zero app edit-history rows
+before and after the final hop. For a fresher checkpoint, check those counts
+again. The Form migration can clear edit history for versions containing forms.
+
+Inspect backup idleness and volume activity before staging the image or
+starting an on-NAS rehearsal. A completed backup generation can still be
+pruning old versions. Preserve the original database and Compose configuration
+for rollback before activating the candidate. Test an existing account through
+the normal ingress with PostgREST on the private Compose network.
+
+### Private PostgREST verification
+
 Keep PostgREST on the private Compose network. An authenticated ToolJet fixture
 listed tables, inserted two synthetic rows using one object per request, and
 read both rows after restarting ToolJet. Anonymous requests were denied.
