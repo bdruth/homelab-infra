@@ -28,9 +28,12 @@
     name: "{{ release_name }}"
     chart_ref: "{{ chart_repo_name }}/{{ chart_name }}"
     chart_version: "{{ nats_chart_version }}"
+    update_repo_cache: true
     namespace: "{{ nats_namespace }}"
     create_namespace: false
+    # Preserve config-triggered pod rollouts unless the deployment opts into hot reload.
     values: >-
-      {{ nats_chart_values | combine({'container': {'image': nats_container_image}}, recursive=true) }}
+      {{ {'podTemplate': {'configChecksumAnnotation': true}}
+         | combine(nats_chart_values, {'container': {'image': nats_container_image}}, recursive=true) }}
     wait: true
     wait_timeout: 60s
