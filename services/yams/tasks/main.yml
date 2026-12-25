@@ -14,6 +14,7 @@
   tags:
     - yams-config-directory
     - yams-media-images
+    - yams-vpn-monitor
 
 - name: Require the existing Ubuntu-22 YAMS service
   ansible.builtin.assert:
@@ -25,6 +26,7 @@
   tags:
     - yams-config-directory
     - yams-media-images
+    - yams-vpn-monitor
 
 - name: Protect the existing YAMS application configuration directory
   tags: yams-config-directory
@@ -191,3 +193,7 @@
 - name: Report bitmagnet PostgreSQL health and weekly index checks to InfluxDB
   ansible.builtin.import_tasks: postgres_monitor.yml
   tags: yams-postgres-monitor
+
+- name: Report Gluetun and the YAMS network cohort to InfluxDB
+  ansible.builtin.import_tasks: vpn_monitor.yml
+  tags: yams-vpn-monitor
