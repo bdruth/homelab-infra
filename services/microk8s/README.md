@@ -50,7 +50,7 @@ This Ansible role installs and configures MicroK8s, a lightweight Kubernetes dis
 | ------------------------------ | ----------------------------------- | ---------------------------------- |
 | `microk8s_fluentbit_enabled`   | `false`                             | Deploy the fluent-bit DaemonSet    |
 | `microk8s_fluentbit_namespace` | `"logging"`                         | Namespace for fluent-bit resources |
-| `microk8s_fluentbit_image`     | `"fluent/fluent-bit:4.0.5"`         | Container image for fluent-bit     |
+| `microk8s_fluentbit_image` | `fluent/fluent-bit@sha256:a89aaa408d1b7927778787ab1f503bc6fc21be218baf15cbe37ea364eacd13bf` | Fluent Bit 5.2.2 Linux AMD64 image |
 | `microk8s_fluentbit_gelf_host` | `"graylog-direct.cusack-ruth.name"` | GELF output host                   |
 | `microk8s_fluentbit_gelf_port` | `12201`                             | GELF output port                   |
 
