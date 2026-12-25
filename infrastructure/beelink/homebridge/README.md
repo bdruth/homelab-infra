@@ -2,7 +2,7 @@
 
 The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, Mosquitto, and Node-RED. This repository records the Homebridge-only override for that project. Its base Compose file and application data live on Beelink.
 
-The production trials with the original Hubitat Maker API 0.5.3 package rolled back after Homebridge failed HAP discovery. That package sent Maker API requests over HTTP even with a configured HTTPS URL. This candidate restores HTTPS in the plugin. Verify discovery on Beelink before releasing the upgrade. The current production image runs Homebridge 1.11.1.
+The production trials with the original Hubitat Maker API 0.5.3 package rolled back after Homebridge failed HAP discovery. That package sent Maker API requests over HTTP even with a configured HTTPS URL. The repaired plugin uses the configured HTTPS endpoint. Verify discovery on Beelink during each rollout. The original recovery image runs Homebridge 1.11.1.
 
 ## Build and dependencies
 
