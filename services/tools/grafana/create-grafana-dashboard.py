@@ -11,6 +11,9 @@ import argparse
 import sys
 from pathlib import Path
 
+DISK_USAGE_REPEAT_INTERVAL = "4h"
+
+
 class GrafanaDashboardCreator:
     def __init__(self, grafana_url, api_key):
         self.grafana_url = grafana_url.rstrip('/')
@@ -730,7 +733,7 @@ class GrafanaDashboardCreator:
                 "group_by": ["host", "path"],
                 "group_wait": "5s",
                 "group_interval": "5m",
-                "repeat_interval": "1h"
+                "repeat_interval": DISK_USAGE_REPEAT_INTERVAL
             }
         ]
         
@@ -936,7 +939,7 @@ class GrafanaDashboardCreator:
             "group_by": ["host", "path"],
             "group_wait": "5s",
             "group_interval": "10s",
-            "repeat_interval": "1h"
+            "repeat_interval": DISK_USAGE_REPEAT_INTERVAL
         }
         
         policy_file = "disk-usage-notification-policy.json"
@@ -964,7 +967,7 @@ class GrafanaDashboardCreator:
         print("     • Matcher: alertname = Disk Usage Alert")
         print("     • Contact point: autogen-contact-point-default")
         print("     • Group by: host, path")
-        print("     • Timing: 5s wait, 10s interval, 1h repeat")
+        print(f"     • Timing: 5s wait, 10s interval, {DISK_USAGE_REPEAT_INTERVAL} repeat")
         
         return True
 
