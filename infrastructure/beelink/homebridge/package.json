@@ -1,0 +1,31 @@
+{
+  "private": true,
+  "dependencies": {
+    "homebridge": "2.6.0",
+    "homebridge-ecoplug": "0.6.0",
+    "homebridge-esphome": "0.1.0",
+    "homebridge-magic-occupancy": "4.1.0",
+    "homebridge-mqtt": "1.0.2",
+    "homebridge-og": "3.1.1",
+    "homebridge-roomba2": "1.5.3",
+    "homebridge-roomba690": "0.1.0",
+    "homebridge-smartthings-ik": "1.5.21",
+    "homebridge-tplink-smarthome": "8.0.3",
+    "homebridge-tuya-platform": "1.5.0",
+    "homebridge-wol": "6.0.1",
+    "homebridge-xiaomi-outlet": "0.5.0",
+    "ansi_up": "^4.0.4",
+    "chalk": "^2.4.2",
+    "compare-versions": "^3.4.0",
+    "express": "^4.17.1",
+    "ip-range-check": "^0.2.0",
+    "mired": "^0.0.0",
+    "urlencode": "^1.1.0",
+    "winston-logrotate": "=1.3.0",
+    "ws": "^7.1.2",
+    "clone": "^2.1.1",
+    "node-persist": "^0.0.11",
+    "homebridge-automation-switches": "file:/fixture-media/homebridge-automation-switches-3.2.1.tgz",
+    "homebridge-hubitat-makerapi": "file:/fixture-hubitat/hubitat.tgz"
+  }
+}

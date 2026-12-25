@@ -1,0 +1,21 @@
+---
+services:
+  homebridge:
+    image: localhost/homelab/homebridge:2.6.0-node22.24.0
+    pull_policy: never
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    environment:
+      NPM_CONFIG_CACHE: /npm-cache
+    volumes:
+      - type: bind
+        source: /opt/homebridge-assets/2.6.0/npm-cache
+        target: /npm-cache
+      - type: bind
+        source: /opt/homebridge-assets/2.6.0/plugin-media
+        target: /fixture-media
+        read_only: true
+      - type: bind
+        source: /opt/homebridge-assets/2.6.0/hubitat-media
+        target: /fixture-hubitat
+        read_only: true
