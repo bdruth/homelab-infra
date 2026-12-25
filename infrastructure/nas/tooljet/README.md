@@ -19,9 +19,28 @@ role creation, or row-level security bypass privileges. Grant that login
 only database connection, usage of the `postgrest` schema, execution of
 `postgrest.pre_config()`, and membership in the workspace roles it must
 assume. The application signs requests for the specific workspace role.
-Legacy ToolJet grants new workspace roles to its own database admin, so
-verify provisioning for the separate PostgREST login before rollout.
+Legacy ToolJet grants new workspace roles to its own database admin.
 Keep the database URI and JWT secret in the private configuration.
+
+To enroll a workspace, first create it in ToolJet and confirm its UUID
+with a ToolJet administrator. Run [enroll-workspace.sql](enroll-workspace.sql)
+as the PostgreSQL administrator against `tooljet_db`. Pass the confirmed
+UUID and the dedicated PostgREST login as psql variables.
+
+```sh
+psql -X --dbname tooljet_db \
+  --set "workspace_id=$TOOLJET_WORKSPACE_UUID" \
+  --set "authenticator=$TOOLJET_POSTGREST_LOGIN" \
+  --file infrastructure/nas/tooljet/enroll-workspace.sql
+```
+
+The script checks the provisioned workspace role and schema. It grants
+membership for that workspace with `SET TRUE`, `INHERIT FALSE` and
+`ADMIN FALSE`, then tells PostgREST to reload its schema cache. Running
+it again is safe. Confirm an existing account can read a table in the
+enrolled workspace. To undo a new enrollment, revoke the matching
+`user_<workspace UUID>` role from the dedicated PostgREST login in
+`tooljet_db` and send `NOTIFY pgrst, 'reload schema'`.
 
 The isolated legacy app and PostgREST 12.2.11 accepted a signed-in array
 insert and returned both synthetic rows. Anonymous requests were denied,
