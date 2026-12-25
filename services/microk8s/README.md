@@ -31,10 +31,13 @@ This Ansible role installs and configures MicroK8s, a lightweight Kubernetes dis
 
 ### Add-ons Configuration
 
-| Variable                  | Default                       | Description               |
-| ------------------------- | ----------------------------- | ------------------------- |
-| `microk8s_addons_enabled` | `["dns", "hostpath-storage"]` | List of add-ons to enable |
-| `microk8s_metrics_server_image` | 0.9.2 digest on AMD64, empty elsewhere | Overrides the enabled Metrics Server add-on image. An empty value uses the snap-provided image. |
+| Variable                        | Default                       | Description                                        |
+| ------------------------------- | ----------------------------- | -------------------------------------------------- |
+| `microk8s_addons_enabled`       | `["dns", "hostpath-storage"]` | List of add-ons to enable                          |
+| `microk8s_metrics_server_image` | 0.9.2 on AMD64                | Overrides the enabled Metrics Server add-on image. |
+| `microk8s_coredns_image`        | 1.15.0 on AMD64               | Overrides the enabled DNS add-on image.            |
+
+Add-on image defaults use publisher digests on AMD64. An empty value keeps the snap-provided image.
 
 ### Logging Configuration
 
@@ -51,7 +54,7 @@ This Ansible role installs and configures MicroK8s, a lightweight Kubernetes dis
 | ------------------------------ | ----------------------------------- | ---------------------------------- |
 | `microk8s_fluentbit_enabled`   | `false`                             | Deploy the fluent-bit DaemonSet    |
 | `microk8s_fluentbit_namespace` | `"logging"`                         | Namespace for fluent-bit resources |
-| `microk8s_fluentbit_image` | `fluent/fluent-bit@sha256:a89aaa408d1b7927778787ab1f503bc6fc21be218baf15cbe37ea364eacd13bf` | Fluent Bit 5.2.2 Linux AMD64 image |
+| `microk8s_fluentbit_image`     | 5.2.2 Linux AMD64 digest            | Fluent Bit 5.2.2 Linux AMD64 image |
 | `microk8s_fluentbit_gelf_host` | `"graylog-direct.cusack-ruth.name"` | GELF output host                   |
 | `microk8s_fluentbit_gelf_port` | `12201`                             | GELF output port                   |
 
