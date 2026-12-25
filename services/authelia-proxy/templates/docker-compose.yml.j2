@@ -88,7 +88,7 @@ services:
 
   certbot:
     restart: unless-stopped
-    image: docker.io/certbot/dns-cloudflare@sha256:9671b52569ee4202cef885a31c8206d6240cee9ce4ec3dc7c67377c859b8187a
+    image: docker.io/certbot/dns-cloudflare@sha256:02c0b4d6cb997199f734d3cfda91c6e3aad8a5aeeef5f6f4cbc0a0d35d1157f2
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --force-renewal --dns-cloudflare --dns-cloudflare-credentials /root/cloudflare.ini --dns-cloudflare-propagation-seconds 15 --email bdruth@gmail.com --agree-tos --no-eff-email; tar chf - -C /etc/letsencrypt/live/cusack-ruth.name $$(cd /etc/letsencrypt/live/cusack-ruth.name && ls *.pem) | base64 | openssl enc -aes-256-cbc -a -pbkdf2 -iter 100000 -pass env:CERT_ENC_PASS > /etc/letsencrypt/current-certs.zip.enc; sleep 48h & wait $${!}; done;'"
     volumes:
       - /opt/authelia-lite/data/certbot/conf:/etc/letsencrypt
