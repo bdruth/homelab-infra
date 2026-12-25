@@ -8,7 +8,7 @@ if [[ ${TRIAGE_TEST_ROOTFUL:-0} == 1 ]]; then
   podman() { sudo -n podman "$@"; }
 fi
 
-n8n_image=docker.io/n8nio/n8n:2.50.20@sha256:3c9a1d50887db9e6b4ba90cc68528c92ec0bf13527be0ad9ef3220434e456899
+n8n_image=docker.io/n8nio/n8n:3.7.6@sha256:159f0a34add1ebc16dfc788997f2c2d7efafc505527ce735564245520df7d7b4
 pg_image=docker.io/library/postgres:16
 workdir=$(mktemp -d)
 network="email-triage-test-$$"
@@ -30,6 +30,7 @@ cp -f shadow-mock.cjs "$workdir/"
 password=$(openssl rand -hex 24)
 printf 'POSTGRES_PASSWORD=%s\n' "$password" > "$workdir/postgres.env"
 printf 'N8N_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" > "$workdir/n8n.env"
+printf 'N8N_RUNNERS_TASK_TIMEOUT=300\n' >> "$workdir/n8n.env"
 printf '[{"id":"ledger","name":"Email triage ledger","type":"postgres","data":{"host":"postgres","database":"ledger","user":"postgres","password":"%s","port":5432,"ssl":"disable"}}]\n' "$password" > "$workdir/credentials.json"
 
 generate() {
@@ -109,7 +110,7 @@ if [[ -n ${TRIAGE_TEST_LABEL_JSON:-} ]]; then
   podman exec -i "$postgres" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d ledger < label-ledger.test.sql
 fi
 
-# Run the CLI only. The scheduler never starts and this network cannot reach Gmail or Pushover.
+# The internal fixture network contains only the synthetic integrations.
 cli() {
   podman run --rm --pull=never --network "$network" --env-file "$workdir/n8n.env" \
     -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
@@ -144,6 +145,26 @@ restart_postgres() {
   wait_for_postgres
   assert_query "SELECT pg_postmaster_start_time() > '$previous_start'::timestamptz" t
 }
+start_scheduler() {
+  podman run -d --pull=never --network "$network" --name "$scheduler" --env-file "$workdir/n8n.env" \
+    -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
+    -v "$workdir/n8n:/home/node/.n8n" "$n8n_image" start >/dev/null
+  local attempt
+  for ((attempt = 1; attempt <= 45; attempt++)); do
+    if podman exec "$scheduler" node -e 'fetch("http://127.0.0.1:5678/healthz/readiness")
+      .then(response => { if (!response.ok) process.exitCode = 1; })
+      .catch(() => { process.exitCode = 1; })' >/dev/null 2>&1; then
+      return
+    fi
+    sleep 1
+  done
+  podman logs --tail 45 "$scheduler" >&2
+  return 1
+}
+# n8n 3 creates the credential encryption key during its first server startup.
+start_scheduler
+podman stop "$scheduler" >/dev/null
+podman rm "$scheduler" >/dev/null
 cli import:credentials --input=/tmp/credentials.json
 cli import:workflow --input=/tmp/workflows.json
 run_flow triage-live profile.json
@@ -266,9 +287,7 @@ fi
 # isolated network too, with only the live intake and review worker active.
 cli publish:workflow --id=triage-live
 cli publish:workflow --id=triage-worker
-podman run -d --pull=never --network "$network" --name "$scheduler" --env-file "$workdir/n8n.env" \
-  -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
-  -v "$workdir/n8n:/home/node/.n8n" "$n8n_image" start >/dev/null
+start_scheduler
 check_scheduled_arrival() {
   local id=$1 history=$2 attempt
   podman exec "$mock" node -e 'fetch("http://127.0.0.1:8080/fixture/scheduled-arrival")
