@@ -49,8 +49,8 @@ def main():
         with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as output:
             output_path = Path(output.name)
             try:
-                with gzip.GzipFile(filename="", fileobj=output, mode="wb", mtime=0) as compressor:
-                    with tarfile.open(fileobj=compressor, mode="w") as repaired:
+                with gzip.GzipFile(filename="", fileobj=output, mode="wb", mtime=0, compresslevel=6) as compressor:
+                    with tarfile.open(fileobj=compressor, mode="w", format=tarfile.PAX_FORMAT) as repaired:
                         for member in archive:
                             if member.name == MEMBER:
                                 member.size = len(repaired_code)
