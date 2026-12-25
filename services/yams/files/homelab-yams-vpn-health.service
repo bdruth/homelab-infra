@@ -1,0 +1,10 @@
+[Unit]
+Description=Report the YAMS VPN tunnel and network cohort health
+After=network-online.target yams-bruth.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=bruth
+TimeoutStartSec=45s
+ExecStart=/usr/local/libexec/homelab-yams-vpn-health.py

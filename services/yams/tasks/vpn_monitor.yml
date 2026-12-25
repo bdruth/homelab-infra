@@ -1,0 +1,44 @@
+---
+- name: Check for the existing InfluxDB write configuration
+  ansible.builtin.stat:
+    path: /usr/local/etc/homelab-pg-monitor.curl
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: yams_vpn_monitor_credentials
+
+- name: Require the existing InfluxDB write configuration
+  ansible.builtin.assert:
+    that: yams_vpn_monitor_credentials.stat.isreg | default(false) or ansible_check_mode
+    fail_msg: The YAMS VPN health reporter needs the existing PostgreSQL monitor write configuration.
+
+- name: Install the YAMS VPN health reporter
+  ansible.builtin.copy:
+    src: homelab-yams-vpn-health.py
+    dest: /usr/local/libexec/homelab-yams-vpn-health.py
+    owner: root
+    group: root
+    mode: "0755"
+    validate: >-
+      /usr/bin/python3 -c
+      'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' %s
+
+- name: Install the YAMS VPN health units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - homelab-yams-vpn-health.service
+    - homelab-yams-vpn-health.timer
+  register: yams_vpn_monitor_units
+
+- name: Enable the YAMS VPN health timer
+  ansible.builtin.systemd_service:
+    name: homelab-yams-vpn-health.timer
+    daemon_reload: "{{ yams_vpn_monitor_units.changed }}"
+    enabled: true
+    state: started
+  when: not (ansible_check_mode and yams_vpn_monitor_units.changed)

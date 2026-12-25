@@ -236,6 +236,8 @@
     - homelab-graylog-ingest.json
     - homelab-graylog-senders.json
     - homelab-wakapi.json
+    - homelab-yams-vpn.json
+  tags: beelink-alert-rules
 
 - name: Manage Scrypted forwarding to the Graylog alias
   ansible.builtin.copy:
