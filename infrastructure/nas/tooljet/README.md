@@ -6,6 +6,30 @@ and `postgres`. A healthy sign-in page can coexist with a broken workspace API.
 Track real-account workspace checks and the live PostgREST decision in
 `homelab-infra-5ak.2.1`.
 
+## Private workspace API on ToolJet 3.2.2-ce
+
+Keep the PostgREST service on the ToolJet Compose network under the
+`postgrest` alias and remove its published port. Leave
+`PGRST_DB_ANON_ROLE` unset. Set
+`PGRST_DB_PRE_CONFIG=postgrest.pre_config` so PostgREST discovers the
+workspace schemas maintained by ToolJet.
+
+Use a separate database login with `NOINHERIT` and without superuser,
+role creation, or row-level security bypass privileges. Grant that login
+only database connection, usage of the `postgrest` schema, execution of
+`postgrest.pre_config()`, and membership in the workspace roles it must
+assume. The application signs requests for the specific workspace role.
+Legacy ToolJet grants new workspace roles to its own database admin, so
+verify provisioning for the separate PostgREST login before rollout.
+Keep the database URI and JWT secret in the private configuration.
+
+The isolated legacy app and PostgREST 12.2.11 accepted a signed-in array
+insert and returned both synthetic rows. Anonymous requests were denied,
+and the workspace role could not access an unrelated schema. Stopping
+PostgREST returned HTTP 500 for the workspace row read. Restarting the
+private dependency restored both rows. Verify a read through an existing
+account on the live instance before closing the workspace API bead.
+
 ## Candidate startup
 
 The isolated rehearsal used these Linux AMD64 image manifests:
