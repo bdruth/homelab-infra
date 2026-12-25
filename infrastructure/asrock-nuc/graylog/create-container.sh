@@ -15,7 +15,7 @@ case "${1:-}" in
       --memory 768m --memory-swap 768m --cpus 2 \
       --volume "$state_dir/working/mongodb:/data/db" \
       --volume "$volume_dir/e3c8e30726d4cbe5f8a627c06f08d316eec5766b16e731d1a0fb88ebd058aeb8/_data:/data/configdb" \
-      docker.io/library/mongo@sha256:d819ca7f8e564eb253ae6dc9cac330386c56e6919f3570a74c04f04679433117 \
+      docker.io/library/mongo@sha256:1330e3debc7dd71e268736767218376a66726de6bd8a0c401eaf15291204b181 \
       mongod --wiredTigerCacheSizeGB 0.25
     ;;
   node)
