@@ -26,60 +26,27 @@ None. All variables have sensible defaults.
 
 ### Optional Variables
 
-```yaml
-# Helm chart configuration
-chart_repo_name: nats                                    # Helm repository name
-chart_repo_url: https://nats-io.github.io/k8s/helm/charts/  # NATS Helm repository URL
-chart_name: nats                                         # Chart name
-chart_version: ""                                        # Chart version (empty = latest)
-release_name: nats                                       # Helm release name
-nats_namespace: nats-system                              # Kubernetes namespace
+The role pins both the Helm chart and the NATS server image. Override
+`nats_chart_version` or `nats_server_image` when qualifying an upgrade. The
+default namespace is `nats-system` and the default release name is `nats`.
 
-# NATS configuration
+A new release using the role defaults enables JetStream and requests a 10 GiB
+claim from the cluster's default StorageClass. It exposes the NATS client port
+through a ClusterIP Service. Monitoring is available inside the pod for chart
+health checks.
+
+An inventory definition of `nats_chart_values` replaces the role's default
+values. Include the required JetStream settings when overriding those values.
+For example, this inventory block requests a 20 GiB claim for a new release.
+
+```yaml
 nats_chart_values:
-  nats:
+  config:
     jetstream:
-      enabled: true                                      # Enable JetStream for persistence
+      enabled: true
       fileStore:
         pvc:
-          size: 10Gi                                     # Storage size for JetStream
-    resources:
-      requests:
-        cpu: 100m                                        # CPU request
-        memory: 128Mi                                    # Memory request
-      limits:
-        cpu: 500m                                        # CPU limit
-        memory: 512Mi                                    # Memory limit
-  monitoring:
-    enabled: false                                       # Enable monitoring endpoints
-  service:
-    type: ClusterIP                                      # Service type
-    ports:
-      nats: 4222                                         # NATS client port
-      monitoring: 8222                                   # Monitoring port
-      jetstream: 9222                                    # JetStream port
-```
-
-## Example Playbook
-
-```yaml
----
-- name: Deploy NATS messaging system
-  hosts: microk8s_primary
-  become: true
-  vars:
-    # Enable monitoring
-    nats_chart_values:
-      monitoring:
-        enabled: true
-      nats:
-        jetstream:
-          enabled: true
-          fileStore:
-            pvc:
-              size: 20Gi
-  roles:
-    - role: nats
+          size: 20Gi
 ```
 
 ## Usage
@@ -109,10 +76,9 @@ nats_url: "nats://nats.nats-system.svc.cluster.local:4222"
 
 ### NATS Connection Details
 
-After deployment, NATS is accessible at:
-- **Internal URL**: `nats://nats.nats-system.svc.cluster.local:4222`
-- **Monitoring**: `http://nats.nats-system.svc.cluster.local:8222` (if enabled)
-- **JetStream**: `nats://nats.nats-system.svc.cluster.local:9222`
+- NATS and JetStream clients use `nats://nats.nats-system.svc.cluster.local:4222`.
+- To expose the pod's HTTP monitoring port through the Service, enable
+  `service.ports.monitor.enabled` in the release values.
 
 ## Dependencies
 
@@ -150,10 +116,12 @@ entry point uses the same Kubernetes checks without running the deployment role.
 
 ## Recovering an externally managed JetStream volume
 
-Restore the JetStream data and bind its existing PVC before running the deploy playbook.
-The role checks existing claims configured through \`podTemplate.merge.spec.volumes\`
-or a \`podTemplate.patch\` that adds a volume at \`/spec/volumes/-\`. The read-only check
-also verifies that the StatefulSet references those same claims.
+Restore the JetStream data and bind its existing PVC before deploying. Preserve
+the release's existing volume configuration when upgrading. A StatefulSet's
+claim templates cannot be changed in place. The role checks claims referenced by
+`podTemplate.merge.spec.volumes` or a `podTemplate.patch` that adds a volume at
+`/spec/volumes/-`. The read-only check also verifies that the StatefulSet
+references those claims.
 
 ## Troubleshooting
 
