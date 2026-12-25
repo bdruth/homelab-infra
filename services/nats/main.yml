@@ -5,6 +5,7 @@
   hosts: "{{ target_hosts | default('all') }}"
   become: true
   tasks:
-    - name: Include NATS tasks
-      ansible.builtin.include_tasks: tasks/main.yml
-      when: "'nats' in host_roles"
+    - name: Include the NATS role
+      ansible.builtin.include_role:
+        name: nats
+      when: "'nats' in host_roles | default([])"

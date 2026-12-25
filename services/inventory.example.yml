@@ -62,14 +62,12 @@ all:
         - ingress
       # NATS configuration (used by 'nats' role)
       nats_chart_values:
-        nats:
+        config:
           jetstream:
             enabled: true
             fileStore:
               pvc:
                 size: 20Gi
-        monitoring:
-          enabled: true
 
       # Fission configuration with NATS message queue support (used by 'fission' role)
       fission_chart_values:
