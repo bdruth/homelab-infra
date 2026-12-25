@@ -1,0 +1,56 @@
+--- a/lib/util_http.js
++++ b/lib/util_http.js
+@@ -1,0 +2 @@
++var https = require('https');
+@@ -4 +5 @@
+-var app_host, app_port, app_path, access_token, localHubIp;
++var app_host, app_port, app_path, app_protocol, access_token, localHubIp;
+@@ -9,3 +9,0 @@
+-    if (lastHttpRequest)
+-        if (lastHttpRequest.path)
+-            lastHttpRequest.path = lastHttpRequest.path.replace(/[0-9a-fA-F]{8}\-[0-9a-fA-F]{4}\-[0-9a-fA-F]{4}\-[0-9a-fA-F]{4}\-[0-9a-fA-F]{12}/, 'xxxxxxxxxx');
+@@ -12,0 +11,7 @@
++}
++
++function redactRequest(options) {
++    return {
++        ...options,
++        path: options.path.replace(/([?&]access_token=)[^&#]*/gi, "$1[redacted]"),
++    };
+@@ -22 +27 @@
+-            path: app_path + data.path + "?access_token=" + access_token,
++            path: app_path + data.path + "?access_token=" + encodeURIComponent(access_token),
+@@ -43,0 +49 @@
++        lastHttpRequest = redactRequest(options);
+@@ -45 +51 @@
+-            console.log('_http options: ', JSON.stringify(options));
++            console.log('_http options: ', JSON.stringify(lastHttpRequest));
+@@ -48,2 +54,2 @@
+-        lastHttpRequest = options;
+-        var req = http.request(options, function(response) {
++        var transport = app_protocol === 'https:' ? https : http;
++        var req = transport.request(options, function(response) {
+@@ -56 +62 @@
+-                    console.log("response in http:", str, response.statusCode);
++                    console.log("Hubitat response status:", response.statusCode);
+@@ -60 +66,3 @@
+-                    reject(response);
++                    var error = new Error("Hubitat request returned HTTP " + response.statusCode);
++                    error.statusCode = response.statusCode;
++                    reject(error);
+@@ -66,2 +74,2 @@
+-                    reject(str);
+-                    str = undefined;
++                    reject(new Error("Hubitat returned invalid JSON"));
++                    return;
+@@ -96,0 +105,4 @@
++        app_protocol = appURL.protocol;
++        if (app_protocol !== 'https:' && app_protocol !== 'http:') {
++            throw new TypeError("Hubitat Maker API URL must use HTTP or HTTPS");
++        }
+@@ -98 +110 @@
+-        app_port = appURL.port || 80;
++        app_port = appURL.port || (app_protocol === 'https:' ? 443 : 80);
+@@ -118 +130 @@
+-                platform.log.debug("POST: ", util.inspect(data, null, null, false), util.inspect(resp, null, null, false));
++                platform.log.debug("POST: ", util.inspect(data, null, null, false));

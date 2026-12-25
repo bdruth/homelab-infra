@@ -2,7 +2,7 @@
 
 The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, Mosquitto, and Node-RED. This repository records the Homebridge-only override for that project. Its base Compose file and application data live on Beelink.
 
-The upgrade candidate passed the private profile and pairing rehearsals. Both production trials rolled back after the candidate failed HAP discovery. Validate host-network HAP discovery before applying this override. The current production image runs Homebridge 1.11.1.
+The production trials with the original Hubitat Maker API 0.5.3 package rolled back after Homebridge failed HAP discovery. That package sent Maker API requests over HTTP even with a configured HTTPS URL. This candidate restores HTTPS in the plugin. Verify discovery on Beelink before releasing the upgrade. The current production image runs Homebridge 1.11.1.
 
 ## Build and dependencies
 
@@ -24,7 +24,14 @@ The package lock records the tested Homebridge 2.6.0, Hubitat Maker API 0.5.3, a
 | Mount-relative package | SHA-256 |
 | --- | --- |
 | `plugin-media/homebridge-automation-switches-3.2.1.tgz` | `6bc3129704afbedfafcfe3b91afd8e383193c1134245dbab899692b5863f7f93` |
-| `hubitat-media/hubitat.tgz` | `550d498cbc86250488103b4c8a5171304369d3ef9c9072a7916f9d260d5cc534` |
+| Original Hubitat Maker API 0.5.3 archive | `550d498cbc86250488103b4c8a5171304369d3ef9c9072a7916f9d260d5cc534` |
+| Repaired `hubitat-media/hubitat.tgz` | `1bdd9cc864548ea87c189378b60c49a7d475e6e4f4d4cea21d82c2241f1020af` |
+
+Build the repaired archive before preparing the dependency tree. The package lock pins the repaired archive.
+
+```sh
+python3 prepare-hubitat.py original-hubitat-0.5.3.tgz hubitat-media/hubitat.tgz
+```
 
 The override uses these directories and the prepared npm cache under `/opt/homebridge-assets/2.6.0`. Compose uses the local image with pulls disabled. Homebridge package management retains its normal npm settings and uses the mounted cache.
 
