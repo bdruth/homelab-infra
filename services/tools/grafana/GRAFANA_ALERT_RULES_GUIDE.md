@@ -402,7 +402,7 @@ Use `object_matchers` format (not deprecated `matcher`):
   "group_by": ["host", "path"],
   "group_wait": "5s",
   "group_interval": "5m",
-  "repeat_interval": "1h"
+  "repeat_interval": "4h"
 }
 ```
 
