@@ -19,3 +19,5 @@ services:
         source: /opt/homebridge-assets/2.6.0/hubitat-media
         target: /fixture-hubitat
         read_only: true
+  mosquitto:
+    image: docker.io/library/eclipse-mosquitto:2.1.4-alpine@sha256:339bc867f81aff6a22c106563858b2b52612b38e4aa783d8a8e018202168d984

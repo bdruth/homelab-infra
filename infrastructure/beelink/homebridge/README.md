@@ -1,6 +1,8 @@
-# Beelink Homebridge
+# Beelink home automation
 
-The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, Mosquitto, and Node-RED. This repository records the Homebridge-only override for that project. Its base Compose file and application data live on Beelink.
+The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, Mosquitto, and Node-RED. This repository records the Homebridge and Mosquitto overrides for that project. Its base Compose file and application data live on Beelink.
+
+## Homebridge
 
 The production trials with the original Hubitat Maker API 0.5.3 package rolled back after Homebridge failed HAP discovery. That package sent Maker API requests over HTTP even with a configured HTTPS URL. The repaired plugin uses the configured HTTPS endpoint. Verify discovery on Beelink during each rollout. The original recovery image runs Homebridge 1.11.1.
 
@@ -48,3 +50,9 @@ docker compose up -d --no-deps --pull never homebridge
 Verify the UI, existing HAP advertisements, accessory identities, pairing records, and sibling container start times. Homebridge 2.6.0 increases the HomeKit configuration number on first start. Check an existing bridge in Apple Home after the upgrade. [Homebridge 2.6.0 release notes](https://github.com/homebridge/homebridge/releases/tag/v2.6.0)
 
 To recover, stop Homebridge, keep the candidate profile in a separate directory, restore the original profile and saved Compose arrangement, then run the same Homebridge-only start. Confirm the original version, HAP advertisements, and pairing records.
+
+## Mosquitto
+
+The broker runs Mosquitto 2.1.4 from the pinned Linux AMD64 image. Preserve the two settings in `mosquitto-compat.conf` in the native `/opt/mosquitto/conf/mosquitto.conf`. They retain Mosquitto 2.0's single delivery for overlapping subscriptions and its MQTT packet-size allowance. Keep the existing password file and persistence paths in place.
+
+Test the candidate against an isolated copy of the broker database. Keep a fresh quiesced copy of the database and the original files before applying the override and broker configuration. Start only the broker with `docker compose up -d --no-deps --pull never mosquitto` and verify retained messages and returning clients. For rollback, restore the previous Compose override and broker configuration and use the same scoped start. The exact 2.0.23 image reopened the database written by 2.1.4 in rehearsal, including a new retained message and a queued session.
