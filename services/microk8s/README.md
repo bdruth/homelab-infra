@@ -34,6 +34,7 @@ This Ansible role installs and configures MicroK8s, a lightweight Kubernetes dis
 | Variable                  | Default                       | Description               |
 | ------------------------- | ----------------------------- | ------------------------- |
 | `microk8s_addons_enabled` | `["dns", "hostpath-storage"]` | List of add-ons to enable |
+| `microk8s_metrics_server_image` | 0.9.2 digest on AMD64, empty elsewhere | Overrides the enabled Metrics Server add-on image. An empty value uses the snap-provided image. |
 
 ### Logging Configuration
 

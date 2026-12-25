@@ -132,6 +132,28 @@
   register: addon_enable_result
   changed_when: addon_enable_result.rc == 0
 
+- name: Pin the enabled Metrics Server add-on image
+  kubernetes.core.k8s:
+    state: patched
+    merge_type:
+      - strategic-merge
+    definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: metrics-server
+        namespace: kube-system
+      spec:
+        template:
+          spec:
+            containers:
+              - name: metrics-server
+                image: "{{ microk8s_metrics_server_image }}"
+  when:
+    - install_microk8s | bool
+    - "'metrics-server' in microk8s_addons_enabled"
+    - microk8s_metrics_server_image | length > 0
+
 - name: Configure the kubectl alias
   when:
     - install_microk8s | bool
