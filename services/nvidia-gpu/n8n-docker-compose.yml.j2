@@ -31,6 +31,7 @@ services:
       - N8N_AI_OLLAMA_BASE_URL=${N8N_AI_OLLAMA_BASE_URL}
       - N8N_TRUST_PROXY=true
       - N8N_PROXY_HOPS=1
+      - N8N_RUNNERS_TASK_TIMEOUT=300
     volumes:
       - ${N8N_BASE_PATH}:/home/node/.n8n
       - ${SHARED_PATH}:/data/shared
