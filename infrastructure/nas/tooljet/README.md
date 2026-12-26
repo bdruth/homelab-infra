@@ -14,13 +14,31 @@ Keep the PostgREST service on the ToolJet Compose network under the
 `PGRST_DB_PRE_CONFIG=postgrest.pre_config` so PostgREST discovers the
 workspace schemas maintained by ToolJet.
 
-Use a separate database login with `NOINHERIT` and without superuser,
-role creation, or row-level security bypass privileges. Grant that login
-only database connection, usage of the `postgrest` schema, execution of
-`postgrest.pre_config()`, and membership in the workspace roles it must
-assume. The application signs requests for the specific workspace role.
-Legacy ToolJet grants new workspace roles to its own database admin.
-Keep the database URI and JWT secret in the private configuration.
+Use [bootstrap-postgrest.sql](bootstrap-postgrest.sql) as the database
+administrator in `tooljet_db`. It creates a dedicated `NOINHERIT`
+authenticator and prompts for its password. The login has no superuser,
+role creation, or row-level security bypass privileges. The application
+signs requests for the workspace role.
+
+Render the private service configuration from the saved project file:
+
+```sh
+python3 render-postgrest-compose.py < docker-compose.yaml > compose.candidate.yaml
+```
+
+In the ToolJet project directory, create a root-only `.postgrest-runtime`
+directory. Provide the new authenticator's database URI in `database-uri`
+and the existing ToolJet signing secret in `jwt-secret`. Set both files
+to mode 0400, owned by UID 1000. The PostgREST container reads the two
+files through separate read-only mounts.
+
+Review the rendered Compose diff and keep the original file for recovery.
+After enrollment, replace the project file and start only `postgrest`
+using `docker compose up -d --no-deps --no-build --pull never postgrest`.
+Verify database connections for the dedicated login and that anonymous
+requests receive HTTP 401. To roll back, remove only the PostgREST
+container, restore the original Compose file, and revoke the enrollment
+and bootstrap grants before dropping the new login.
 
 To enroll a workspace, first create it in ToolJet and confirm its UUID
 with a ToolJet administrator. Run [enroll-workspace.sql](enroll-workspace.sql)
