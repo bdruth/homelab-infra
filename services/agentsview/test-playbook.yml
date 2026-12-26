@@ -15,6 +15,7 @@
         /usr/local/bin/docker inspect -f '{{ "{{" }}.State.Health.Status{{ "}}" }}'
         agentsview-pilot-agentsview-1
       register: agentsview_health
+      check_mode: false
       changed_when: false
       failed_when: agentsview_health.stdout != 'healthy'
       retries: 90
