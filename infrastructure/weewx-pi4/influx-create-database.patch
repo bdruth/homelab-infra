@@ -1,0 +1,11 @@
+--- a/influx.py
++++ b/influx.py
+@@ -426,7 +426,7 @@
+         self.templates = dict()
+         self.line_format = line_format
+
+-        if create_database:
++        if to_bool(create_database):
+             uname = None
+             pword = None
+             if dbadmin_username:
