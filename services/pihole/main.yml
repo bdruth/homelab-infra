@@ -25,6 +25,7 @@
     - name: Check free space on the root filesystem
       ansible.builtin.command: df --output=avail -B1M /
       register: root_free_mb
+      check_mode: false
       changed_when: false
 
     - name: Require enough free space to deploy
@@ -195,6 +196,7 @@
         dig +short +timeout=3 +tries=2
         @127.0.0.1 -p {{ stubby_listen_port }} github.com A
       register: stubby_probe
+      check_mode: false
       changed_when: false
       retries: 5
       delay: 3
@@ -202,7 +204,9 @@
       # returns the matched string, which ansible-core 2.21 rejects: "Conditional
       # result (True) was derived from value of type 'str'".
       until: stubby_probe.stdout is search('\d+\.\d+\.\d+\.\d+')
-      when: stubby_enabled | default(false) | bool
+      when:
+        - stubby_enabled | default(false) | bool
+        - not ansible_check_mode or not stubby_conf.changed
 
     ## unbound sits between Pi-hole and stubby, so it must also be up before
     ## pihole.toml is templated. See the comment on `upstreams` in vars/main.yml.
@@ -251,11 +255,14 @@
         dig +short +timeout=3 +tries=2
         @127.0.0.1 -p {{ unbound_listen_port }} github.com A
       register: unbound_probe
+      check_mode: false
       changed_when: false
       retries: 5
       delay: 3
       until: unbound_probe.stdout is search('\d+\.\d+\.\d+\.\d+')
-      when: unbound_enabled | default(false) | bool
+      when:
+        - unbound_enabled | default(false) | bool
+        - not ansible_check_mode or not (unbound_conf.changed or unbound_anchor_conf.changed)
 
     ## Regression check for the bug unbound exists to fix. A plain UDP query with
     ## no EDNS for a name with many records must come back with answers, not
@@ -266,11 +273,14 @@
         dig +noedns +ignore +timeout=3 +tries=2
         @127.0.0.1 -p {{ unbound_listen_port }} security-app.eufylife.com A
       register: unbound_tc_probe
+      check_mode: false
       changed_when: false
       failed_when: >-
         unbound_tc_probe.stdout is search('flags:[^;]*\btc\b')
         or unbound_tc_probe.stdout is not search('ANSWER: [1-9]')
-      when: unbound_enabled | default(false) | bool
+      when:
+        - unbound_enabled | default(false) | bool
+        - not ansible_check_mode or not (unbound_conf.changed or unbound_anchor_conf.changed)
 
     # FTL rewrites formatting and can reorder CNAMEs when it saves its config.
     # Keep the order significant when more than one record can match an alias.
@@ -349,17 +359,23 @@
       register: ftl_db
 
     - name: Measure free pages in pihole-FTL.db
-      when: ftl_db.stat.exists
+      when:
+        - ftl_db.stat.exists
+        - not ansible_check_mode or pihole_binary.stat.exists
       ansible.builtin.command: >-
         pihole-FTL sqlite3 -readonly /etc/pihole/pihole-FTL.db
         "SELECT (SELECT freelist_count FROM pragma_freelist_count())
                 * (SELECT page_size FROM pragma_page_size()) / 1048576;"
       register: ftl_db_free_mb
+      check_mode: false
       changed_when: false
       failed_when: ftl_db_free_mb.rc != 0 or not (ftl_db_free_mb.stdout | trim | regex_search('^[0-9]+$'))
 
     - name: Reclaim free pages in pihole-FTL.db
-      when: ftl_db.stat.exists and ftl_db_free_mb.stdout | trim | int >= pihole_ftl_db_vacuum_threshold_mb
+      when:
+        - not ansible_check_mode
+        - ftl_db.stat.exists
+        - ftl_db_free_mb.stdout | trim | int >= pihole_ftl_db_vacuum_threshold_mb
       block:
         - name: Stop pihole-FTL for VACUUM
           ansible.builtin.service:
@@ -426,7 +442,9 @@
       retries: 6
       delay: 5
       until: gravity_config_apply.rc == 0
-      when: gravity_config_sql.changed
+      when:
+        - not ansible_check_mode
+        - gravity_config_sql.changed
       changed_when: true
 
     - name: Apply managed gravity adlist configuration # noqa: no-handler
@@ -442,7 +460,9 @@
       retries: 6
       delay: 5
       until: gravity_adlists_apply.rc == 0
-      when: gravity_adlists_sql.changed
+      when:
+        - not ansible_check_mode
+        - gravity_adlists_sql.changed
       changed_when: true
 
     ## Adding an adlist row only records the URL; the domains do not exist until
@@ -450,7 +470,9 @@
     ## re-downloads every list and takes minutes.
     - name: Rebuild gravity to fetch adlist changes # noqa: no-handler
       ansible.builtin.command: pihole -g
-      when: gravity_adlists_sql.changed
+      when:
+        - not ansible_check_mode
+        - gravity_adlists_sql.changed
       changed_when: true
 
     ## `pihole -g` reloads lists itself, so this only runs when gravity did not.
@@ -466,17 +488,11 @@
     # grep -A 1 'ANSWER SECTION' | grep IN | awk '{print $NF}' | \
     # xargs -I {} echo {} synology.cusack-ruth.name
     ##
-    - name: Generate Minio/S3 DNS records
-      ansible.builtin.shell: |
-        echo "{{ s3_api_host_ip }} {{ s3_api_host_name }}"
-      register: s3_api_host_entries
-      changed_when: false
-
     - name: Copy S3 API hosts entries to /etc/hosts
       ansible.builtin.blockinfile:
         path: /etc/hosts
         marker: "{mark} s3_api_host"
-        block: "{{ s3_api_host_entries.stdout }}"
+        block: "{{ s3_api_host_ip }} {{ s3_api_host_name }}"
 
     - name: Copy the Pi-hole Teleporter ZIP to the peer
       amazon.aws.s3_object:
@@ -513,6 +529,7 @@
         url: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
         dest: "/root/awscliv2.zip"
         mode: "0644"
+      when: not ansible_check_mode
       notify:
         - Extract awscli
         - Install awscli
