@@ -21,3 +21,5 @@ services:
         read_only: true
   mosquitto:
     image: docker.io/library/eclipse-mosquitto:2.1.4-alpine@sha256:339bc867f81aff6a22c106563858b2b52612b38e4aa783d8a8e018202168d984
+  nodered:
+    image: docker.io/nodered/node-red:5.0.12@sha256:4e4f49e171ccc12dd8b2eae18664f10bc10cae90ca3f768df4ea5f3a793bf10d

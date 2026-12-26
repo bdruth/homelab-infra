@@ -1,6 +1,6 @@
 # Beelink home automation
 
-The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, Mosquitto, and Node-RED. This repository records the Homebridge and Mosquitto overrides for that project. Its base Compose file and application data live on Beelink.
+The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, Mosquitto, and Node-RED. This repository records the Homebridge, Mosquitto, and Node-RED overrides for that project. Its base Compose file and application data live on Beelink.
 
 ## Homebridge
 
@@ -59,3 +59,15 @@ The broker runs Mosquitto 2.1.4 from the pinned Linux AMD64 image. Preserve the 
 
 Test the candidate against an isolated copy of the broker database. Keep a fresh quiesced copy of the database and the original files before applying the override and broker configuration. Start only the broker with `docker compose up -d --no-deps --pull never mosquitto` and verify retained messages and returning clients.
 For rollback, restore the previous Compose override and broker configuration and use the same scoped start. The exact 2.0.23 image reopened the database written by 2.1.4 in rehearsal, including a new retained message and a queued session.
+
+## Node-RED
+
+The project runs [Node-RED 5.0.12](https://github.com/node-red/node-red/releases/tag/5.0.12) with the flow store mounted from `/opt/nodered`. The override records the deployed image digest. Compare the complete rendered project with `docker compose config` before installing an override that records an existing pin.
+
+For an image upgrade, save the original override and take a quiesced copy of the flow store. Test the candidate with a copy of the flows in an isolated environment before applying the override and starting only Node-RED.
+
+```sh
+docker compose up -d --no-deps --pull never nodered
+```
+
+Verify the editor, the existing flow store, and integration health. For rollback, restore the saved override and original flow store, then use the same Node-RED-only start.
