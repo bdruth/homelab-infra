@@ -1,3 +1,4 @@
+import configparser
 import importlib.util
 import io
 import json
@@ -24,7 +25,7 @@ HEALTHY = {
 
 
 class StandbyHealthTest(unittest.TestCase):
-    def test_notification_package_registers_the_monitor_key(self):
+    def test_notification_package_preloads_all_monitor_texts(self):
         builder_path = (
             SCRIPT.parents[3] / "infrastructure/nas/agentsview-notifications/build-package.py"
         )
@@ -35,19 +36,30 @@ class StandbyHealthTest(unittest.TestCase):
             package = Path(temporary) / "notices.spk"
             builder.build(package)
             with tarfile.open(package) as archive:
+                info = archive.extractfile("INFO").read().decode()
                 privilege = json.load(archive.extractfile("conf/privilege"))
-                resource = json.load(archive.extractfile("conf/resource"))
+                self.assertNotIn("conf/resource", archive.getnames())
                 payload = archive.extractfile("package.tgz").read()
             self.assertEqual(privilege, {"defaults": {"run-as": "package"}})
-            self.assertEqual(set(resource), {"sysnotify"})
-            text_dir = resource["sysnotify"]["texts_dir"]
+            self.assertIn('dsmuidir="ui"\n', info)
+            self.assertIn(f'dsmappname="{watch.NOTIFICATION_APP}"\n', info)
+            package_id, section, _ = watch.NOTIFICATION_TEXT.split(":")
+            self.assertIn(f'package="{package_id}"\n', info)
             with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-                mail_path = f"{text_dir}/enu/mails"
-                self.assertEqual(archive.getnames(), [mail_path])
-                template = archive.extractfile(mail_path).read().decode()
-            self.assertIn(f"[{watch.NOTIFICATION_KEY}]\n", template)
-            self.assertIn("Target: desktop\n", template)
-            self.assertIn("Desktop: %REASON%\n", template)
+                apps = json.load(archive.extractfile("ui/config"))[".url"]
+                self.assertEqual(set(apps), {watch.NOTIFICATION_APP})
+                app = apps[watch.NOTIFICATION_APP]
+                self.assertFalse(app["allUsers"])
+                self.assertEqual(app["url"], f"3rdparty/{package_id}/index.html")
+                self.assertIn("ui/index.html", archive.getnames())
+                for size in (48, 64, 72, 256):
+                    self.assertIn("ui/" + app["icon"].format(size), archive.getnames())
+                strings = configparser.ConfigParser()
+                strings.read_string(archive.extractfile("ui/texts/enu/strings").read().decode())
+            keys = {"title", *(key.replace("-", "_") for key in watch.CONDITIONS)}
+            self.assertEqual(set(app["preloadTexts"]), {f"{section}:{key}" for key in keys})
+            self.assertEqual(set(strings[section]), keys)
+            self.assertTrue(all(text.strip('"') for text in strings[section].values()))
 
     def test_unhealthy_after_ready_and_deduplication(self):
         state, _, due = watch.evaluate({}, HEALTHY, 1)
@@ -185,8 +197,14 @@ class StandbyHealthTest(unittest.TestCase):
                 watch.main()
                 watch.main()
         self.assertEqual(send.call_count, 2)
-        self.assertEqual(send.call_args.args[:3], (watch.NOTIFY, "@administrators", watch.NOTIFICATION_KEY))
-        self.assertEqual(json.loads(send.call_args.args[3]), {"%REASON%": watch.CONDITIONS["unhealthy"][1]})
+        send.assert_called_with(
+            watch.NOTIFY,
+            "-c",
+            watch.NOTIFICATION_APP,
+            "@administrators",
+            watch.NOTIFICATION_TEXT + "title",
+            watch.NOTIFICATION_TEXT + "unhealthy",
+        )
 
     def test_restart_delivery_failure_keeps_the_new_generation_and_retries_once(self):
         restarted = dict(HEALTHY, daemon="new-daemon", generation="standby/restart")

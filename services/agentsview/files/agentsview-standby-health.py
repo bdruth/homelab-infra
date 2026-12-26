@@ -18,16 +18,17 @@ BACKUP_LOG = Path("/var/packages/HyperBackup/var/log/hyperbackup.log")
 BACKUP_RESULT = Path("/volume1/@appdata/HyperBackup/last_result/backup.last")
 STATE_DIR = Path("/var/lib/agentsview-standby-health")
 NOTIFY = "/usr/syno/bin/synodsmnotify"
-NOTIFICATION_KEY = "HomelabAgentsViewStandby"
+NOTIFICATION_APP = "com.homelab.AgentsViewStandby"
+NOTIFICATION_TEXT = "HomelabAgentsViewNotices:standby:"
 BACKUP_START = re.compile(
     r"^(\S+) \S+ img_backup\[\d+\]: .*Cloud Backup Task has been started: task_ID: 14\s*$"
 )
 CONDITIONS = {
-    "unavailable": (300, "The standby container or Docker has been unavailable for five minutes."),
-    "probe-failed": (300, "Unable to read the standby container state for five minutes."),
-    "startup": (5400, "The standby has not become healthy after 90 minutes."),
-    "unhealthy": (900, "The standby has stayed unhealthy for 15 minutes after reaching readiness."),
-    "restarted": (0, "The standby restarted outside an observed Task 14 Docker shutdown."),
+    "unavailable": 300,
+    "probe-failed": 300,
+    "startup": 5400,
+    "unhealthy": 900,
+    "restarted": 0,
 }
 
 
@@ -201,7 +202,7 @@ def evaluate(previous, sample, now):
 
     if state.get("condition") != condition or "since" not in state:
         state.update(condition=condition, since=now, notified=False)
-    if condition and not state["notified"] and now - state["since"] >= CONDITIONS[condition][0]:
+    if condition and not state["notified"] and now - state["since"] >= CONDITIONS[condition]:
         state["notified"] = True
         due.append(condition)
     return state, condition, due
@@ -238,8 +239,14 @@ def main():
         if condition != previous.get("condition"):
             print("AgentsView standby condition: " + (condition or "clear"), flush=True)
         for alert in pending[:]:
-            variables = json.dumps({"%REASON%": CONDITIONS[alert][1]})
-            command(NOTIFY, "@administrators", NOTIFICATION_KEY, variables)
+            command(
+                NOTIFY,
+                "-c",
+                NOTIFICATION_APP,
+                "@administrators",
+                NOTIFICATION_TEXT + "title",
+                NOTIFICATION_TEXT + alert.replace("-", "_"),
+            )
             pending.remove(alert)
             save_state(path, state)
             print("AgentsView standby notification sent: " + alert, flush=True)
