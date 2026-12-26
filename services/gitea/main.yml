@@ -40,6 +40,7 @@
     - name: Check Docker version (verify Docker is working)
       ansible.builtin.command: "{{ docker_cmd }} version"
       register: docker_version
+      check_mode: false
       changed_when: false
       failed_when: false
 
@@ -55,9 +56,11 @@
     - name: Check if Docker Compose v2 is available
       ansible.builtin.command: "{{ docker_cmd }} compose version"
       register: compose_check
+      check_mode: false
       changed_when: false
       failed_when: false
 
   tasks:
-    - name: Include Gitea tasks
-      ansible.builtin.include_tasks: tasks/main.yml
+    - name: Include the Gitea role
+      ansible.builtin.include_role:
+        name: gitea
