@@ -15,8 +15,15 @@ tea actions runs list --login "$login" --repo "$repo" --status queued
 tea actions runs list --login "$login" --repo "$repo" --status in_progress
 ```
 
-For a specific run, use its API ID from the JSON output of `tea actions runs
-list`. The number printed in a Gitea Actions page can differ from the API ID.
+Use the run's API `id` to list its jobs. The number in the Gitea Actions page
+URL is the `run_number`.
+
+```bash
+tea api --login "$login" "/repos/$repo/actions/runs?limit=10" |
+  jq '.workflow_runs[] | {id, run_number, status, conclusion}'
+```
+
+Set `run_id` to the selected `id` before checking its jobs.
 
 ```bash
 tea api --login "$login" "/repos/$repo/actions/runs/$run_id/jobs" |
@@ -43,7 +50,7 @@ sudo docker inspect --format '{{.State.Status}} {{.State.StartedAt}}' gitea-act-
 sudo docker top gitea-act-runner -eo comm
 sudo docker ps --format '{{.Names}} {{.Status}}'
 sudo docker exec gitea-act-runner wget -q -T 5 -O /dev/null \
-  "https://$login/api/v1/version"
+  https://gitea.cusack-ruth.name/api/v1/version
 ```
 
 Once the runner is offline, its API route responds, and its active jobs are clear,
