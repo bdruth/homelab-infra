@@ -375,6 +375,11 @@
         name: artis3n.tailscale.machine
       vars:
         tailscale_args: "--accept-dns=false"
+      when: not ansible_check_mode
+
+    - name: Verify the existing Tailscale connection in check mode
+      ansible.builtin.import_tasks: ../tailscale/tasks/test.yml
+      when: ansible_check_mode
 
   handlers:
     - name: Restart rsyslog
