@@ -1,0 +1,67 @@
+#!/bin/bash
+set -euo pipefail
+
+export LC_ALL=C
+tag=homelab-fusion-proxmox
+volume=/Volumes/VMs
+volume_uuid=1A06157F-AE3F-4156-BA10-09E134ABAE4D
+vmx="$volume/Virtual Machines/imac-proxmox-ve.vmwarevm/imac-proxmox-ve.vmx"
+vmrun='/Applications/VMware Fusion.app/Contents/Library/vmrun'
+mode=${1:-}
+
+report() {
+    printf '%s\n' "$1" >&2
+    /usr/bin/logger -t "$tag" "$1" || true
+}
+
+fail() {
+    report "$1"
+    exit 1
+}
+
+list_vms() {
+    local output header
+    output=$("$vmrun" -T fusion list) || return 1
+    header=${output%%$'\n'*}
+    [[ "$header" =~ ^Total\ running\ VMs:\ [0-9]+$ ]] || return 1
+    printf '%s\n' "$output"
+}
+
+[[ $# -eq 0 || ( $# -eq 1 && "$mode" == --check ) ]] || fail 'Run with no arguments or --check.'
+[[ "$EUID" -ne 0 ]] || fail 'Run as the Fusion login account.'
+[[ -x "$vmrun" ]] || fail 'VMware Fusion vmrun is unavailable.'
+
+# Wait up to two minutes for the external volume to mount after login.
+expected_volume=false
+for ((attempt=0; attempt<24; attempt++)); do
+    if info=$(/usr/sbin/diskutil info -plist "$volume" 2>/dev/null) &&
+        mount=$(/usr/bin/plutil -extract MountPoint raw -o - - <<< "$info" 2>/dev/null) &&
+        [[ "$mount" == "$volume" ]]; then
+        uuid=$(/usr/bin/plutil -extract VolumeUUID raw -o - - <<< "$info") ||
+            fail 'Could not read the mounted VM volume identity.'
+        [[ "$uuid" == "$volume_uuid" ]] || fail 'An unexpected volume is mounted as VMs.'
+        expected_volume=true
+        break
+    fi
+    /bin/sleep 5
+done
+[[ "$expected_volume" == true ]] || fail 'The external VM volume did not mount within two minutes.'
+[[ -r "$vmx" && ! -L "$vmx" ]] || fail 'The expected Proxmox VM configuration is unavailable.'
+
+running=$(list_vms) || fail 'Could not check the running Fusion VMs.'
+if /usr/bin/grep -Fxq -- "$vmx" <<< "$running"; then
+    report 'The external Proxmox VM is already running.'
+    exit 0
+fi
+if /usr/bin/grep -Eq '/imac-proxmox-ve\.vmx$' <<< "$running"; then
+    fail 'A different copy of the Proxmox VM is running.'
+fi
+if [[ "$mode" == --check ]]; then
+    report 'The external Proxmox VM is stopped and ready to start.'
+    exit 0
+fi
+
+"$vmrun" -T fusion start "$vmx" nogui || fail 'Fusion could not start the external Proxmox VM.'
+running=$(list_vms) || fail 'Could not verify the running Fusion VMs after startup.'
+/usr/bin/grep -Fxq -- "$vmx" <<< "$running" || fail 'Fusion did not list the external Proxmox VM as running.'
+report 'Started the external Proxmox VM.'
