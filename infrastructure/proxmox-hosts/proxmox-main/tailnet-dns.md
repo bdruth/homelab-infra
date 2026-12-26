@@ -7,7 +7,7 @@ OpenTofu plan only if the change updates the nameserver addresses in place and
 both original MagicDNS peers pass private and public DNS tests over UDP and
 TCP. A failed check leaves the route alone and the timer retries.
 
-Install the pinned OpenTofu 1.13.11 binary at `/usr/local/bin/tofu`. Copy
+Install the pinned OpenTofu 1.13.13 binary at `/usr/local/bin/tofu`. Copy
 `main.tf`, `.terraform.lock.hcl`, `reconcile.sh` and `check-route.py` from
 `infrastructure/dns/dns-ha/tailnet/` to
 `/usr/local/libexec/homelab-tailnet-dns/`. Install both unit files in
