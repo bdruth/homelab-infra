@@ -38,6 +38,28 @@ Run the tests with `python3 -m unittest -v` from the bundle directory. Copy the 
 
 Both commands only inspect DSM. The second verifies the bundled legacy script against its configured SHA-256 digest and prints the legacy command that would be selected.
 
+## Observe storage before a maintenance window
+
+Copy `storage_readiness.py`, `run.py`, and `handoff.py` into a private directory
+on Synology. Run the probe as root with DSM's Python. This example uses a
+25% volume busy limit.
+
+```sh
+sudo -n /usr/local/bin/python3.13 -B storage_readiness.py --max-busy-percent 25
+```
+
+The default three 12-second intervals measure the logical Volume1 device
+using the [Linux block I/O counters][diskstats]. The JSON also reports DSM
+Hyper Backup activity, retention rotation, and observed Rustic or Restic
+workers at the sample boundaries. It requires recognizable native states for
+Tasks 14, 18, and 20. An idle terminal state can include a failed backup.
+Check archive freshness and application health using the maintenance runbook.
+
+`quiet` returns exit code 0 when all observations pass the supplied limit.
+Without a volume limit, `observed` returns 0 with the measured intervals.
+`busy` returns 1 for competing backup activity or a breached volume limit.
+`unavailable` returns 2 for an unreadable or changing storage baseline.
+
 ## Rollback after a pilot
 
 The bundled `legacy-task19.sh` is the original script extracted from the existing task 19 scheduler record. The supplied configuration starts in legacy mode. Before enabling selective mode, save and verify the installer copy of the original DSM scheduler command.
@@ -48,3 +70,5 @@ configuration. For a full rollback, restore the original Task 19 command in DSM 
 repository and schedule are managed by the existing DSM configuration.
 
 [rotation]: https://kb.synology.com/en-in/DSM/help/HyperBackup/data_backup_settings?version=7
+
+[diskstats]: https://docs.kernel.org/admin-guide/iostats.html
