@@ -36,19 +36,50 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify the push scope
+        id: scope
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          commit_pattern='^([[:xdigit:]]{40}|[[:xdigit:]]{64})$'
+          if [[ ! "$BEFORE_SHA" =~ $commit_pattern || ! "$AFTER_SHA" =~ $commit_pattern ||
+                "$BEFORE_SHA" == "$AFTER_SHA" || "$(git rev-parse HEAD)" != "$AFTER_SHA" ]] ||
+              ! git merge-base --is-ancestor "$BEFORE_SHA" "$AFTER_SHA"; then
+            echo 'The deployment push range could not be verified.' >&2
+            exit 1
+          fi
+
+          # Verify tooling updates on the runner before using them in a live deployment.
+          if git diff --quiet --no-renames "$BEFORE_SHA" "$AFTER_SHA" -- . \
+              ':(exclude)pkgx-deploy.sh' \
+              ':(exclude).gitea/workflows/infrastructure-deploy.yml' \
+              ':(exclude)infrastructure/proxmox-hosts/proxmox-main/tailnet-dns.md'; then
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+          else
+            [[ $? -eq 1 ]]
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: setup-pkgx
         uses: pkgxdev/setup@4d4ae97af87ccb39ab8be4e073dea697fef2c6f7 # v5.0.0
         with:
           version: "2.11.1"
           +: ssh
 
+      - name: Verify the pinned OpenTofu toolchain
+        if: steps.scope.outputs.deploy == 'false'
+        run: ./pkgx-deploy.sh --check-toolchain
+
       - name: Install dependencies
+        if: steps.scope.outputs.deploy == 'true'
         run: |
           apt-get update
           apt-get install -y dnsutils netcat-traditional git-crypt=0.7.0-0.1
 
       - name: Unlock git-crypt
-        if: ${{ vars.isLocal != 'true' }}
+        if: ${{ steps.scope.outputs.deploy == 'true' && vars.isLocal != 'true' }}
         env:
           GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
         run: |
@@ -60,6 +91,7 @@ jobs:
           printf '%s' "$GIT_CRYPT_KEY" | base64 --decode | git-crypt unlock /dev/stdin
 
       - name: Deploy DNS infrastructure
+        if: steps.scope.outputs.deploy == 'true'
         run: |
           source .gitea/deployment-key.sh
           ./pkgx-deploy.sh
