@@ -5,6 +5,7 @@
   hosts: "{{ target_hosts | default('all') }}"
   become: true
   tasks:
-    - name: Include Fission tasks
-      ansible.builtin.include_tasks: tasks/main.yml
-      when: "'fission' in host_roles"
+    - name: Include the Fission role
+      ansible.builtin.include_role:
+        name: fission
+      when: "'fission' in host_roles | default([])"
