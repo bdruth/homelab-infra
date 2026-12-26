@@ -120,8 +120,8 @@
 
     - name: Download and verify the Pi-hole installer
       ansible.builtin.get_url:
-        url: https://raw.githubusercontent.com/pi-hole/pi-hole/11fb9aa0f542236c739c65800454bed770bcdd0e/automated%20install/basic-install.sh
-        checksum: sha256:4627fc5209064039a3b2ee615119db93b2c9ca8f9d69dea7967b7fdf67df71c8
+        url: https://raw.githubusercontent.com/pi-hole/pi-hole/f961c0b318cbfdb2e3e628e2f60c35952a915968/automated%20install/basic-install.sh
+        checksum: sha256:755d4fe51cdfa29352df9e172f950acbe4da1d0a497ed9f3ba6e72c4c4bc29ba
         dest: /var/cache/pihole-basic-install.sh
         owner: root
         group: root
