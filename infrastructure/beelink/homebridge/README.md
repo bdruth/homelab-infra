@@ -6,6 +6,8 @@ The native Compose project in `/etc/docker/compose/homebridge` runs Homebridge, 
 
 The production trials with the original Hubitat Maker API 0.5.3 package rolled back after Homebridge failed HAP discovery. That package sent Maker API requests over HTTP even with a configured HTTPS URL. The repaired plugin uses the configured HTTPS endpoint. Verify discovery on Beelink during each rollout. The original recovery image runs Homebridge 1.11.1.
 
+The TP-Link Smart Home plugin is pinned to 8.0.4 for accessory category compatibility with Homebridge 2.6. [TP-Link Smart Home 8.0.4 release](https://github.com/plasticrake/homebridge-tplink-smarthome/releases/tag/v8.0.4)
+
 ## Build and dependencies
 
 The Dockerfile pins the publisher's Linux AMD64 container and replaces Node with the tested 22.24.0 binary. Verify this archive and its extracted `bin/node` against the recorded SHA-256 values before building.
