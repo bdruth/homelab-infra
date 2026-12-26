@@ -1,0 +1,24 @@
+---
+services:
+  postgrest:
+    image: docker.io/postgrest/postgrest@sha256:80cb7dbcf58efcc5d65ff0a62ef012a8cf3b9959b751d2a548132796468a9123
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      PGRST_DB_PRE_CONFIG: postgrest.pre_config
+      PGRST_DB_URI: '@/run/tooljet-postgrest/database-uri'
+      PGRST_JWT_SECRET: '@/run/tooljet-postgrest/jwt-secret'
+    volumes:
+      - type: bind
+        source: ./.postgrest-runtime/database-uri
+        target: /run/tooljet-postgrest/database-uri
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.postgrest-runtime/jwt-secret
+        target: /run/tooljet-postgrest/jwt-secret
+        read_only: true
+        bind:
+          create_host_path: false
