@@ -43,7 +43,7 @@
     is_user: true
     username: "{{ item.username }}"
     uid: "{{ item.uid }}"
-    version: "{{ item.version | default('latest') }}"
+    version: "{{ item.version | default(watchtower_version) }}"
     exclude_containers: "{{ item.exclude_containers | default([]) }}"
     debug: "{{ item.debug | default(false) }}"
     cleanup: "{{ item.cleanup | default(true) }}"

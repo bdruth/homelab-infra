@@ -56,7 +56,7 @@ networks:
 
 services:
   {{ container_name }}:
-    image: ghcr.io/nicholas-fedor/watchtower:{{ version | default(watchtower_version) | default('latest') }}
+    image: ghcr.io/nicholas-fedor/watchtower:{{ version | default(watchtower_version) }}
     container_name: {{ container_name }}
     volumes:
       - {{ socket_path }}
