@@ -154,12 +154,11 @@ def backup_workers():
     return {task: sorted(pids) for task, pids in workers.items()}
 
 
-def backup_activity():
+def backup_activity(required_tasks=("task_14", "task_20")):
     config = native_backup_status()
     states = {name: config[name].get("result", "").strip(' "') or "missing"
               for name in config.sections() if re.fullmatch(r"task_\d+", name)}
-    # Both of these tasks share the storage used by the selective handoff.
-    for task in ("task_14", "task_20"):
+    for task in required_tasks:
         states.setdefault(task, "missing")
     nonterminal = {task: state for task, state in states.items() if state not in ("done", "failed")}
     workers = backup_workers()
