@@ -5,6 +5,7 @@
   ansible.builtin.command: docker compose version
   register: docker_compose_result
   changed_when: false
+  check_mode: false
   ignore_errors: true
   when: install_coder | bool
   tags: [coder-test]
@@ -32,6 +33,7 @@
   ansible.builtin.shell: docker ps | grep -E 'coder'
   register: coder_result
   changed_when: false
+  check_mode: false
   ignore_errors: true
   retries: 15
   delay: 4
