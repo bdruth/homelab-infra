@@ -111,6 +111,8 @@
         group: root
         mode: "0644"
       check_mode: true
+      diff: false
+      no_log: true
       register: dnsdist_conf_preview
 
     - name: Inspect addresses on the VRRP interface
@@ -216,6 +218,8 @@
         owner: root
         group: root
         mode: "0644"
+      diff: false
+      no_log: true
       register: dnsdist_conf
 
     ## The custom orderedwrandom.lua policy was replaced by the built-in
@@ -330,6 +334,8 @@
         owner: root
         group: root
         mode: "0644"
+      diff: false
+      no_log: true
       when: keepalived_enabled | default(false) | bool
       register: keepalived_conf
 
