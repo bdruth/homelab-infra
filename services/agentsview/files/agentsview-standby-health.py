@@ -1,6 +1,7 @@
 """Observe the Synology AgentsView standby and notify on sustained failures."""
 
 import argparse
+import configparser
 from datetime import datetime
 import fcntl
 import json
@@ -14,17 +15,20 @@ import time
 DOCKER = "/usr/local/bin/docker"
 DOCKER_UNIT = "pkg-ContainerManager-dockerd.service"
 BACKUP_LOG = Path("/var/packages/HyperBackup/var/log/hyperbackup.log")
+BACKUP_RESULT = Path("/volume1/@appdata/HyperBackup/last_result/backup.last")
 STATE_DIR = Path("/var/lib/agentsview-standby-health")
 NOTIFY = "/usr/syno/bin/synodsmnotify"
+NOTIFICATION_APP = "com.homelab.AgentsViewStandby"
+NOTIFICATION_TEXT = "HomelabAgentsViewNotices:standby:"
 BACKUP_START = re.compile(
     r"^(\S+) \S+ img_backup\[\d+\]: .*Cloud Backup Task has been started: task_ID: 14\s*$"
 )
 CONDITIONS = {
-    "unavailable": (300, "The standby container or Docker has been unavailable for five minutes."),
-    "probe-failed": (300, "Unable to read the standby container state for five minutes."),
-    "startup": (5400, "The standby has not become healthy after 90 minutes."),
-    "unhealthy": (900, "The standby has stayed unhealthy for 15 minutes after reaching readiness."),
-    "restarted": (0, "The standby restarted outside an observed Task 14 Docker shutdown."),
+    "unavailable": 300,
+    "probe-failed": 300,
+    "startup": 5400,
+    "unhealthy": 900,
+    "restarted": 0,
 }
 
 
@@ -70,12 +74,46 @@ def planned_shutdown(inactive, end, starts):
     )
 
 
+def completed_task14(path, clock_offset):
+    """Read this task's last recorded start and end in the monotonic clock."""
+    result = configparser.ConfigParser(interpolation=None)
+    try:
+        with path.open() as stream:
+            result.read_file(stream)
+        task = result["task_14"]
+        start = int(task["start_time"].strip(' "')) - clock_offset
+        end = int(task["end_time"].strip(' "')) - clock_offset
+    except (OSError, configparser.Error, KeyError, ValueError):
+        return None
+    return (start, end) if 0 < start < end else None
+
+
+def witnessed_backup_recovery(state, sample):
+    """Correlate a previously witnessed shutdown with the recorded Task 14 completion."""
+    completed = sample.get("completed_backup")
+    if completed is None:
+        return False
+    try:
+        inactive = int(state.get("expected_inactive")) / 1_000_000
+        prior_daemon = int(state.get("daemon")) / 1_000_000
+        daemon = int(sample.get("daemon")) / 1_000_000
+    except (TypeError, ValueError):
+        return False
+    start, end = completed
+    return (
+        0 < prior_daemon < inactive
+        and inactive - 2 <= start <= inactive + 120
+        and inactive < daemon
+        and end <= daemon <= end + 120
+    )
+
+
 def observe(now):
     sample = {
         "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
         "daemon": None, "inactive_epoch": None, "generation": None,
         "health": "probe-failed", "worker_running": False, "maintenance": False,
-        "planned_restart": False,
+        "planned_restart": False, "completed_backup": None,
     }
     try:
         units = dict(line.split("=", 1) for line in command(
@@ -90,8 +128,8 @@ def observe(now):
         daemon = units["ExecMainStartTimestampMonotonic"]
     except (subprocess.SubprocessError, KeyError, ValueError):
         return sample
+    clock_offset = time.time() - time.monotonic()
     try:
-        clock_offset = time.time() - time.monotonic()
         planned = planned_shutdown(inactive, end, backup_starts(BACKUP_LOG, clock_offset))
     except OSError:
         planned = False
@@ -101,6 +139,8 @@ def observe(now):
                   planned_restart=planned and active)
     if not active:
         return sample
+    if not planned:
+        sample["completed_backup"] = completed_task14(BACKUP_RESULT, clock_offset)
     try:
         found = command(
             DOCKER, "ps", "--all", "--quiet", "--no-trunc",
@@ -138,7 +178,11 @@ def evaluate(previous, sample, now):
     witnessed = sample["inactive_epoch"] is not None and sample["inactive_epoch"] == state.get("expected_inactive")
     if generation:
         if generation != state.get("generation"):
-            planned = (sample["planned_restart"] or witnessed) and sample["daemon"] != state.get("daemon")
+            # DSM can restamp inactive-enter while dockerd is starting. In that
+            # case corroborate the saved shutdown marker against the task's end.
+            planned = sample["daemon"] != state.get("daemon") and (
+                sample["planned_restart"] or witnessed or witnessed_backup_recovery(state, sample)
+            )
             if state.get("generation") and not planned and now - state.get("last_restart", -900) >= 900:
                 due.append("restarted")
                 state["last_restart"] = now
@@ -158,10 +202,16 @@ def evaluate(previous, sample, now):
 
     if state.get("condition") != condition or "since" not in state:
         state.update(condition=condition, since=now, notified=False)
-    if condition and not state["notified"] and now - state["since"] >= CONDITIONS[condition][0]:
+    if condition and not state["notified"] and now - state["since"] >= CONDITIONS[condition]:
         state["notified"] = True
         due.append(condition)
     return state, condition, due
+
+
+def save_state(path, state):
+    temporary = path.with_suffix(".new")
+    temporary.write_text(json.dumps(state) + "\n")
+    temporary.replace(path)
 
 
 def main():
@@ -181,14 +231,25 @@ def main():
         except FileNotFoundError:
             previous = {}
         state, condition, due = evaluate(previous, observe(now), now)
-        for alert in due:
-            command(NOTIFY, "@administrators", "AgentsView standby", CONDITIONS[alert][1])
-            print("AgentsView standby notification sent: " + alert, flush=True)
+        pending = list(dict.fromkeys(
+            [alert for alert in state.get("pending", []) if alert in ("restarted", condition)] + due
+        ))
+        state["pending"] = pending
+        save_state(path, state)
         if condition != previous.get("condition"):
             print("AgentsView standby condition: " + (condition or "clear"), flush=True)
-        temporary = path.with_suffix(".new")
-        temporary.write_text(json.dumps(state) + "\n")
-        temporary.replace(path)
+        for alert in pending[:]:
+            command(
+                NOTIFY,
+                "-c",
+                NOTIFICATION_APP,
+                "@administrators",
+                NOTIFICATION_TEXT + "title",
+                NOTIFICATION_TEXT + alert.replace("-", "_"),
+            )
+            pending.remove(alert)
+            save_state(path, state)
+            print("AgentsView standby notification sent: " + alert, flush=True)
 
 
 if __name__ == "__main__":
