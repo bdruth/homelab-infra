@@ -3,7 +3,7 @@
 
 # Container and image configuration
 gitea_repo: "ghcr.io/go-gitea"
-gitea_version: "28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309"
+gitea_version: "28.5.0@sha256:8eb9c08f8a29370b597563737e58525fcd593486381068c653f003ab14990375"
 gitea_container_name: "gitea"
 
 # User configuration
