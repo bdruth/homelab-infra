@@ -1,0 +1,5 @@
+---
+services:
+  gotrue:
+    volumes:
+      - /opt/appflowy-gotrue/start.sh:/start.sh:ro

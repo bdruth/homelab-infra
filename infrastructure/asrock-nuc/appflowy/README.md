@@ -123,3 +123,24 @@ Keep the separate S3 write fence active to cover previously issued signed
 upload URLs. For rollback, restore the verified original on the mounted
 inode, validate and reload it, then confirm normal API admission and compare
 the published snapshot bytes again.
+
+## GoTrue shutdown on Asrock
+
+The pinned GoTrue image starts authentication through `/start.sh`. The
+replacement script keeps the vendor migration and bootstrap logic and uses
+`exec ./auth` so GoTrue receives the container stop signal directly.
+
+Before applying the override to a different image, compare that image's
+`/start.sh` and qualify the same change on an isolated stack. For the tested
+image, the original script SHA-256 is
+`310225f71cfbe4e4f6483e1196b87b87dfcb283765e8472660e2c341ee07450b`.
+
+Extract `/start.sh` from the pinned image and pipe it into
+`python3 render-gotrue-start.py`. Install the generated script as root-owned
+mode 0755 at
+`/opt/appflowy-gotrue/start.sh` and merge the service bind from
+`gotrue.override.yml` into the host's existing Compose override. Review the
+rendered diff, then recreate only `gotrue` with `--no-deps` and no image pull.
+Check that GoTrue is PID 1, its health endpoint responds, and AppFlowy continues
+to answer workspace requests. To roll back, restore the original override and
+recreate only `gotrue` again with the same pinned image.
