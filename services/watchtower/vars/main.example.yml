@@ -8,8 +8,7 @@ install_watchtower: true
 # Installation directory
 watchtower_install_dir: "/opt/watchtower"
 
-# Container image version
-watchtower_version: "latest"
+# Optional version override. The role supplies a pinned default.
 
 # Core configuration
 watchtower_debug: false
@@ -39,7 +38,6 @@ watchtower_user_instances:
   - username: myuser
     uid: 1000
     install_dir: "/home/myuser/.local/share/watchtower"
-    version: "latest"
     debug: false
     cleanup: true
     include_stopped: false
@@ -55,7 +53,6 @@ watchtower_user_instances:
   - username: developer
     uid: 1001
     install_dir: "/home/developer/.config/watchtower"
-    version: "latest"
     debug: true
     cleanup: true
     include_stopped: true
