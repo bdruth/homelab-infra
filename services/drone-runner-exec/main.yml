@@ -6,5 +6,6 @@
   become: true
   tasks:
     - name: Include drone-runner-exec tasks
-      ansible.builtin.include_tasks: tasks/main.yml
-      when: "'drone-runner-exec' in host_roles"
+      ansible.builtin.include_role:
+        name: drone-runner-exec
+      when: "'drone-runner-exec' in (host_roles | default([]))"
