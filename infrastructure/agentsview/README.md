@@ -77,11 +77,13 @@ The NAS read guard accepts an explicit `lookup-pilot` for rehearsal.
 For cutover, create the NAS marker at `secrets/lxc-index/active` under
 the AgentsView archive root so the ordinary `lookup` command uses the
 LXC index. Transcript fetches still come from the NAS, including
-Claude sidecars. Remove the marker and restore the nginx upstream to
-`192.168.7.211:18080` to roll back.
+Claude sidecars. To roll back, first
+[start and verify the NAS standby](../../services/agentsview/README.md#starting-the-nas-standby-for-recovery).
+Then remove the marker and restore the nginx upstream to
+`192.168.7.211:18080`.
 
-The live HTTPS route now uses LXC 104 at `192.168.7.58:8080`. Synology
-continues to run its previous instance. On beelink, the original site
+The live HTTPS route uses LXC 104 on iMac Pro at `192.168.7.58:8080`.
+Synology keeps a stopped recovery instance. On beelink, the original site
 configuration is retained at
 `/opt/authelia-lite/data/agentsview-nginx-pre-ekn.conf`. Validate nginx
 with `docker exec nginx nginx -t` before reloading either route. LXC 104
@@ -90,7 +92,7 @@ continue to work across cutover and rollback.
 
 ## Codex ingestion and capacity
 
-CT104 serves the dashboard. The NAS container is a separate rollback index.
+CT104 serves the dashboard. The NAS container is an on-demand rollback index.
 A successful Mac upload only confirms the first hop. The guest mirror publishes
 new files first, then uses rsync --existing --append-verify for Codex rollouts
 to retain inode identity and verify the prefix. A final ordinary rsync covers

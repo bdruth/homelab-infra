@@ -3,7 +3,8 @@
 This role adopts the existing `agentsview-pilot` Compose project on `synology1`.
 It does not bootstrap or import an archive. The native transcript sources,
 SQLite database, offloaded images, token, and application configuration remain
-under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
+under `/volume1/docker/compose/agentsview-pilot/` on the NAS. LXC 104
+on iMac Pro serves AgentsView. The NAS service is a cold standby.
 
 ## Access design
 
@@ -17,7 +18,8 @@ under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
 - nginx sends browser traffic to Proxmox LXC 104 at `192.168.7.58:8080`.
   The [LXC runbook](../../infrastructure/agentsview/README.md) covers the live
   backend and the procedure for switching back to Synology.
-- The Synology backend listens on `192.168.7.211:18080`. A NAS
+- During manual recovery, the Synology backend listens on
+  `192.168.7.211:18080`. A NAS
   `mangle PREROUTING` rule drops incoming traffic to that published port
   before Docker processes it unless the source is the beelink proxy at
   `192.168.7.198`. A `DOCKER-USER` rule also covers forwarded packets.
@@ -47,16 +49,16 @@ under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
   run it through `docker exec`. It leaves all database files and SQLite locks
   alone. Do not delete `container-owner.lock` while the container is running.
 - Compose checks the daemon's responding status, not just its process state.
-  Initial archive sync has a 15-minute grace period. CI waits for `healthy`;
-  Docker marks an unresponsive process unhealthy but does not restart it
-  solely because of the health status.
+  Initial archive sync has a 15-minute grace period. During manual
+  recovery, wait for `healthy` before switching the route.
 - The NAS `agentsview-docker-events.service` records startup, shutdown, exit,
   signal, OOM and health transitions for the pilot in root-only
   `/var/log/agentsview/events.jsonl`. It keeps the current and previous 1 MiB
   files and reconnects when Docker returns after maintenance. Reconnect can
   only replay events still held by Docker. The `agentsview-events` Ansible tag
   installs the collector independently of the app.
-- The NAS `agentsview-standby-health.timer` checks the standby every minute.
+- The NAS `agentsview-standby-health.timer` is disabled during normal
+  operation. It checks the standby every minute when manually started.
   It uses DSM administrator notifications for an unexpected container restart,
   five minutes of unavailable or unreadable state, 90 minutes without first
   reaching readiness, or 15 minutes of unhealthy state after readiness. It
@@ -87,8 +89,9 @@ under `/volume1/docker/compose/agentsview-pilot/` on the NAS.
 The role is wired into `services/infrastructure.yml`. CI converges it
 through `services/agentsview/test-playbook.yml`, which runs
 `agentsview-only.yml` against `inventory.yml` only. That covers the NAS and
-the Linux uploaders, while the Macs stay manual. A CI run that changes the
-rendered `config.toml` restarts AgentsView. The proxy role remains manual.
+the Linux uploaders, while the Macs stay manual. CI checks the primary HTTPS route
+and applies NAS recovery files without starting the standby. The proxy
+role remains manual.
 DNS remains under the normal infrastructure deployment workflow.
 
 ## Validation and operations
@@ -337,3 +340,18 @@ from the raw archive so Claude or Codex can resume it:
   `generated_images/`, and tool-result paths that point into another
   machine's home directory.
 
+
+## Starting the NAS standby for recovery
+
+Run these commands on Synology:
+
+    cd /volume1/docker/compose/agentsview-pilot
+    sudo /usr/local/bin/docker compose -p agentsview-pilot --profile standby up -d
+    sudo systemctl start agentsview-standby-health.timer
+
+Wait for the standby to become healthy and check data freshness before
+following the [LXC rollback runbook](../../infrastructure/agentsview/README.md).
+After the primary is serving again, stop the timer and the NAS container:
+
+    sudo systemctl stop agentsview-standby-health.timer
+    sudo /usr/local/bin/docker compose -p agentsview-pilot --profile standby stop

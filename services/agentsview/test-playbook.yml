@@ -6,21 +6,48 @@
 - name: Converge AgentsView and uploaders
   import_playbook: ../agentsview-only.yml
 
-- name: Verify AgentsView container
+- name: Verify AgentsView cold standby and primary access
   hosts: synology1
+  become: true
   gather_facts: false
+  vars_files:
+    - vars/main.yml
   tasks:
-    - name: Check that the AgentsView daemon is healthy
-      ansible.builtin.command: >-
-        /usr/local/bin/docker inspect -f '{{ "{{" }}.State.Health.Status{{ "}}" }}'
-        agentsview-pilot-agentsview-1
-      register: agentsview_health
+    - name: Check the default Compose selection excludes the NAS service
+      ansible.builtin.command: /usr/local/bin/docker compose -p agentsview-pilot config --services
+      args:
+        chdir: "{{ agentsview_root }}"
+      register: agentsview_default_services
       check_mode: false
       changed_when: false
-      failed_when: agentsview_health.stdout != 'healthy'
-      retries: 90
-      delay: 10
-      until: agentsview_health.stdout == 'healthy'
+      failed_when: agentsview_default_services.stdout | trim != ''
+
+    - name: Check the manual standby profile selects the NAS service
+      ansible.builtin.command: /usr/local/bin/docker compose -p agentsview-pilot --profile standby config --services
+      args:
+        chdir: "{{ agentsview_root }}"
+      register: agentsview_manual_services
+      check_mode: false
+      changed_when: false
+      failed_when: agentsview_manual_services.stdout_lines != ['agentsview']
+
+    - name: Verify the standby health poller is disabled and inactive
+      ansible.builtin.systemd_service:
+        name: agentsview-standby-health.timer
+      register: agentsview_monitor
+      check_mode: false
+      changed_when: false
+      failed_when: >-
+        agentsview_monitor.status.ActiveState != 'inactive' or
+        agentsview_monitor.status.UnitFileState != 'disabled'
+
+    - name: Check the routed AgentsView site
+      ansible.builtin.uri:
+        url: https://agentsview.cusack-ruth.name/
+        status_code: 200
+      delegate_to: localhost
+      become: false
+      check_mode: false
 
 - name: Verify upload schedules
   hosts: agentsview_uploaders
