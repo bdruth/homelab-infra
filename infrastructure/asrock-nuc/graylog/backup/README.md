@@ -9,6 +9,7 @@ copy the repository as a whole from a consistent capture. See the
 [OpenSearch snapshot documentation][snapshots].
 
 See the [off-host backup procedure](offhost/README.md) for the independent copy.
+The [local retention procedure](retention/README.md) uses that verified copy before expiry.
 
 ## Restore the backup tooling
 

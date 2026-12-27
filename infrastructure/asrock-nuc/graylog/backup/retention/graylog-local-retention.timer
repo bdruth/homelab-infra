@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply 21-day retention after the regular Graylog off-host copy
+
+[Timer]
+OnCalendar=*-*-* 06:15:00 America/Chicago
+
+[Install]
+WantedBy=timers.target
