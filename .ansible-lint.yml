@@ -11,6 +11,8 @@ exclude_paths:
   # These runtime inputs are deployed verbatim. Authelia validates its own config.
   - services/authelia-proxy/files/secrets/configuration.yml
   - services/authelia-proxy/files/secrets/users_database.yml
+  # Docker Compose validates its own !reset tag when rendering the override.
+  - infrastructure/beelink/maglit/docker-compose.override.yml
 
 # Use default rules
 skip_list: []
