@@ -39,8 +39,8 @@ comparison. A failure leaves earlier generations available.
    `pull YYYY-MM-DD` for a verified local checkpoint and then
    `check YYYY-MM-DD` against the published copy. The receiver reserves
    64 GiB plus room for a full source copy and skips a start while the
-   CT113 or n8n backup service is active. The transfer is limited to
-   24 MiB/s. Check the mount and resulting usage before enabling the timer.
+   CT113 or n8n backup service or a Proxmox backup task is active.
+   The transfer is limited to 24 MiB/s. Check the mount and resulting usage before enabling the timer.
 5. Install the service and timer in `/etc/systemd/system/` on Proxmox
    Main, reload systemd, and enable the timer. Confirm the next scheduled
    run in local time. Verify its systemd result and run `check` for the

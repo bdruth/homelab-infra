@@ -58,6 +58,9 @@ if [[ -e "$checkpoint" || -L "$checkpoint" ]]; then
     exit 0
 fi
 
+pvesh get "/nodes/$(hostname -s)/tasks" --source active --typefilter vzdump --output-format json |
+    python3 -c 'import json, sys; sys.exit(json.load(sys.stdin) != [])' ||
+    fail 'A Proxmox backup is active or its state could not be verified'
 for unit in proxmox-ct113-backup.service gti-n8n-backup.service; do
     case "$(systemctl show "$unit" -p ActiveState --value)" in
         active|activating|reloading|deactivating) fail "Backup disk is in use by $unit" ;;
