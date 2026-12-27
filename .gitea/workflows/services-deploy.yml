@@ -73,7 +73,8 @@ jobs:
           fi
           git diff --name-only --no-renames -z "$BEFORE_SHA" "$AFTER_SHA" -- > "$changed_files"
           bundle_changes=$(git diff --name-only --no-renames "$BEFORE_SHA" "$AFTER_SHA" -- \
-            requirements.yml .gitea/ansible-collections.lock .gitea/install-ansible-collections.sh)
+            requirements.yml .gitea/ansible-collections.lock .gitea/install-ansible-collections.sh \
+            .gitea/workflows/services-deploy.yml)
           if [[ -n "$bundle_changes" ]]; then
             echo 'verify_collections=true' >> "$GITHUB_OUTPUT"
           fi
@@ -132,7 +133,7 @@ jobs:
 
       - name: Install pinned Ansible collections
         if: ${{ steps.check_changes.outputs.playbook != '' || steps.check_changes.outputs.verify_collections == 'true' }}
-        run: ./.gitea/install-ansible-collections.sh
+        run: pkgx pkgx@1 +ansible +ssh +python ./.gitea/install-ansible-collections.sh
 
       - name: Install dependencies
         if: steps.check_changes.outputs.playbook != ''
