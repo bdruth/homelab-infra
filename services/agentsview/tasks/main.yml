@@ -1,5 +1,5 @@
 ---
-# Adopt only the running pilot; never initialize or replace its data.
+# Manage the recovery service and transcript storage without starting the standby.
 - name: Inspect existing AgentsView pilot paths
   ansible.builtin.stat:
     path: "{{ agentsview_root }}/{{ item }}"
@@ -53,7 +53,7 @@
   ansible.builtin.import_tasks: docker_events.yml
   tags: agentsview-events
 
-- name: Monitor the NAS AgentsView standby
+- name: Install monitoring for manual AgentsView standby recovery
   ansible.builtin.import_tasks: standby_health.yml
   tags: agentsview-standby-health
 
@@ -65,7 +65,6 @@
     insertafter: '^disable_update_check\s*='
     backup: true
   diff: false
-  notify: Apply AgentsView compose
 
 # 0.47 pauses ingestion after 10 idle minutes without a browser request.
 # Uploads arrive while nobody is browsing, so keep ingesting.
@@ -77,7 +76,6 @@
     insertafter: '^public_url\s*='
     backup: true
   diff: false
-  notify: Restart AgentsView
 
 - name: Create AgentsView script directory
   ansible.builtin.file:
@@ -94,7 +92,6 @@
     owner: "1026"
     group: "100"
     mode: "0700"
-  notify: Restart AgentsView
 
 - name: Adopt existing AgentsView compose definition
   ansible.builtin.copy:
@@ -104,7 +101,6 @@
     group: "100"
     mode: "0644"
     backup: true
-  notify: Apply AgentsView compose
 
 # Transcript uploads: each agentsview_uploaders host pushes with its own key,
 # forced through the guard into sources/<dir>/ only.
@@ -167,7 +163,6 @@
       {% endfor %}
     backup: true
   diff: false
-  notify: Restart AgentsView
 
 # Semantic search: make sure the embedding model exists on the Ollama host,
 # pulled through its API from the NAS so the nvidia-gpu role is untouched.
@@ -218,4 +213,3 @@
         timeout = "120s"
     backup: true
   diff: false
-  notify: Restart AgentsView
