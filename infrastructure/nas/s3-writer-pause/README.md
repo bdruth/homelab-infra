@@ -106,9 +106,25 @@ expected mounted configuration, and zero in-flight TCP connections to the S3
 and console upstream ports. Exit 1 indicates a failed drain condition. Exit 2
 means the check could not observe or validate its inputs. Repeat the check
 before taking the final source inventory. Keep the write fence in place
-between checks. The remaining admission checks cover direct clients, native
-multipart state, and lifecycle workers. Take the immutable final source
-checkpoint with all MinIO nodes stopped as part of the approved cutover.
+between checks.
+
+### Direct backend connections
+
+On the Synology host, run the read-only check as root alongside the Nginx
+drain check. Stage `minio_direct_clients.py`, `minio_multipart.py`, and
+`nginx_drain.py` together.
+
+```sh
+timeout 30 python3 minio_direct_clients.py
+```
+
+The check verifies dedicated network namespaces, an exclusive source bridge,
+and no backend host port publications. It counts active TCP connections to
+the source API and console on each backend. Connections from other MinIO
+nodes are expected. Remaining proxy or direct client connections exit 1 and an
+unverified topology exits 2. Use `--observe` to report counts during ordinary
+operation. Repeat the drain checks immediately before stopping the source
+nodes. Keep independent writer controls in place throughout the cutover.
 
 ### Pending multipart uploads
 
