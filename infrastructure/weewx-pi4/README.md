@@ -35,3 +35,22 @@ fail, restore both original files and restart the unit again.
 
 [influx-upstream]: https://github.com/matthewwall/weewx-influx/tree/28595e873bb97b9c407e449f87748f5e68211abf
 [wow]: https://wow.metoffice.gov.uk/
+
+### Publisher timing across engine restarts
+
+WeeWX reinitializes its publisher threads after a Vantage driver I/O error.
+The new threads otherwise treat the next archive record as their first post.
+Install `publisher_pacing.py` under `/etc/weewx/bin/user/` and replace
+`weewx.restx.StdAWEKAS` and `weewx.restx.StdStationRegistry` in
+`restful_services` with `user.publisher_pacing.PacedAWEKAS` and
+`user.publisher_pacing.PacedStationRegistry`. Preserve the two publishers'
+existing settings.
+
+The extension records an attempted archive timestamp per publisher in
+`/var/lib/weewx/publisher-pacing.sqlite3`. The normal publisher handles the
+upload, including its existing retries. On first installation, seed each
+publisher from its most recent actual attempt in the journal before activating
+the extension. Keep the database across service restarts and upgrades.
+
+Verify ordinary archive ingestion and each publisher on its existing cadence.
+Restore the saved `restful_services` configuration for rollback.
