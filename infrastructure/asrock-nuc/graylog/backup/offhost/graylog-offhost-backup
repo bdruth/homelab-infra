@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+disk_uuid=f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
+disk=/mnt/$disk_uuid
+destination=$disk/proxmox-backup-pilot/asrock-graylog-offhost
+verify=/usr/local/libexec/homelab-graylog-backup/verify-checkpoint.py
+remote_user=root@asrock-graylog-source
+# Retain headroom for the CT113 and n8n backups sharing this device.
+reserve_bytes=$((64 * 1024 * 1024 * 1024))
+transport=(ssh -F /dev/null -T -o BatchMode=yes -o ConnectTimeout=10
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o IdentitiesOnly=yes
+    -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null
+    -o UserKnownHostsFile=/etc/graylog-offhost/known_hosts
+    -o HostName=192.168.7.175 -o HostKeyAlias=asrock-graylog-source
+    -i /etc/graylog-offhost/id_ed25519)
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+mode=${1:-}
+case "$mode" in pull|check) ;; *) fail 'Usage: graylog-offhost-backup {pull|check} [YYYY-MM-DD]' ;; esac
+day=${2:-$(TZ=America/Chicago date +%F)}
+[[ $# -le 2 && "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail 'Invalid checkpoint date'
+[[ $(date -u -d "$day" +%F) == "$day" ]] || fail 'Invalid checkpoint date'
+
+check_mount() {
+    [[ $(findmnt -n -o UUID,FSTYPE --mountpoint "$disk") == "$disk_uuid ext4" &&
+        $(stat -c %d .) == "$(stat -c %d "$disk")" &&
+        $(stat -c '%u:%a' .) == 0:700 && $(pwd -P) == "$destination" ]] ||
+        fail 'Graylog backup destination is not the private directory on the backup disk'
+}
+
+cd -- "$destination"
+check_mount
+checkpoint=checkpoint-$day
+verify_copy() {
+    local directory=$1
+    [[ -d "$directory" && ! -L "$directory" &&
+        $(stat -c '%u:%a' "$directory") == 0:700 && -s "$directory/SHA256SUMS" ]] ||
+        fail 'No sealed Graylog backup for that date'
+    (cd -- "$directory" && sha256sum --check --quiet SHA256SUMS)
+    python3 -I "$verify" "$day" --root "$directory" | cmp - "$directory/COMPLETE.json"
+}
+
+if [[ "$mode" == check ]]; then
+    verify_copy "$checkpoint"
+    printf 'Verified Graylog off-host checkpoint %s\n' "$day"
+    exit 0
+fi
+
+exec 9>.pull.lock
+flock -n 9
+if [[ -e "$checkpoint" || -L "$checkpoint" ]]; then
+    verify_copy "$checkpoint"
+    printf 'Graylog off-host checkpoint %s is already verified\n' "$day"
+    exit 0
+fi
+
+for unit in proxmox-ct113-backup.service gti-n8n-backup.service; do
+    case "$(systemctl show "$unit" -p ActiveState --value)" in
+        active|activating|reloading|deactivating) fail "Backup disk is in use by $unit" ;;
+    esac
+done
+
+staging=$(mktemp -d .checkpoint."$day".partial.XXXXXXXX)
+trap 'rm -rf -- "$staging"' EXIT
+trap 'exit 1' HUP INT TERM
+"${transport[@]}" "$remote_user" "checkpoint $day" </dev/null > "$staging/source.before"
+expected_bytes=$(tail -n 1 "$staging/source.before")
+available_bytes=$(df -B1 --output=avail . | tail -n 1)
+[[ "$expected_bytes" =~ ^[1-9][0-9]{0,14}$ ]] || fail 'Missing source backup size'
+(( available_bytes - expected_bytes >= reserve_bytes )) || fail 'Insufficient free space on backup disk'
+
+shopt -s nullglob
+generations=(checkpoint-????-??-??)
+basis=()
+if (( ${#generations[@]} )); then
+    previous=${generations[-1]}
+    [[ -d "$previous" && ! -L "$previous" &&
+        $(stat -c '%u:%a' "$previous") == 0:700 && -s "$previous/SHA256SUMS" ]] ||
+        fail 'Prior Graylog checkpoint is missing its seal'
+    basis+=( "--link-dest=../$previous" )
+fi
+
+# Compare bytes before reusing previous files, while preserving earlier generations.
+rsync --recursive --times --perms --owner --group --numeric-ids --checksum \
+    --one-file-system --bwlimit=24576 --timeout=120 -e "${transport[*]}" \
+    "${basis[@]}" "$remote_user::graylog/" "$staging/"
+chmod 0700 -- "$staging"
+"${transport[@]}" "$remote_user" "checkpoint $day" </dev/null > "$staging/source.after"
+cmp "$staging/source.before" "$staging/source.after"
+python3 -I "$verify" "$day" --root "$staging" > "$staging/COMPLETE.json"
+head -n 1 "$staging/source.after" | cmp - "$staging/COMPLETE.json"
+
+(
+    cd -- "$staging"
+    find paired repository -type f -print0 | sort -z | xargs -0 sha256sum --
+    sha256sum -- COMPLETE.json source.before source.after
+) > "$staging/SHA256SUMS"
+check_mount
+sync -f "$staging"
+mv -T -- "$staging" "$checkpoint"
+sync -f .
+printf 'Published verified Graylog off-host checkpoint %s\n' "$day"

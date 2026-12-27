@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Forced SSH command for the dedicated Graylog backup receiver.
+set -euo pipefail
+umask 077
+
+root=/srv/graylog-snapshots
+libexec=/usr/local/libexec/homelab-graylog-backup
+command=${SSH_ORIGINAL_COMMAND:-}
+
+case "$command" in
+    'rsync --server --daemon .') ;;
+    'checkpoint '????-??-??)
+        day=${command#checkpoint }
+        [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 64
+        ;;
+    *)
+        printf '%s\n' 'Unknown Graylog backup request' >&2
+        exit 64
+        ;;
+esac
+
+if [[ $(findmnt -n -o UUID,FSTYPE --mountpoint "$root") != '5cb7b5aa-6546-41a0-b3aa-ed7b1df558f7 ext4' ]]; then
+    printf '%s\n' 'Graylog snapshot volume is unavailable' >&2
+    exit 1
+fi
+# Use the publisher's existing lock. Never create the lock on a missing volume.
+exec 9<"$root/paired/capture.lock"
+flock -n 9
+
+if [[ "$command" == 'rsync --server --daemon .' ]]; then
+    # The daemon protocol runs through SSH. It never listens on a port.
+    ionice -c 2 -n 7 rsync --server --daemon --config="$libexec/graylog-offhost-rsyncd.conf" .
+    exit 0
+fi
+
+python3 -I "$libexec/verify-checkpoint.py" "$day"
+du --apparent-size -s -B1 -- "$root/paired" "$root/repository" |
+    awk '{ total += $1 } END { printf "%.0f\n", total }'

@@ -8,6 +8,8 @@ separate from the root filesystem. Preserve both `paired/` and
 copy the repository as a whole from a consistent capture. See the
 [OpenSearch snapshot documentation][snapshots].
 
+See the [off-host backup procedure](offhost/README.md) for the independent copy.
+
 ## Restore the backup tooling
 
 Use the backup and monitor service and timer files in this directory as the

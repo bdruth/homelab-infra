@@ -1,0 +1,14 @@
+[Unit]
+Description=Pull a verified Asrock Graylog checkpoint
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-graylog-backup/graylog-offhost-backup pull
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=55min
