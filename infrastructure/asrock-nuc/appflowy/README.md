@@ -124,6 +124,34 @@ upload URLs. For rollback, restore the verified original on the mounted
 inode, validate and reload it, then confirm normal API admission and compare
 the published snapshot bytes again.
 
+## AppFlowy published-page refresh retries
+
+The Asrock refresh service reads the saved document from object storage.
+The public endpoint independently serves the last verified snapshot. The
+normal refresh timer invokes the service approximately every 30 seconds.
+
+Render the candidate by passing the host-owned refresh script to
+`publication/render-refresh-backoff.py` on standard input. The renderer
+accepts the tested source hash. Keep the rendered script and its settings
+in private staging.
+
+After the object store returns to health, stage the original script and any
+existing drop-in for rollback. Pause the refresh timer while the service is
+idle. Install the rendered code at `/opt/appflowy-refresh/refresh.py` with
+its original owner and mode. Install `publication/storage-backoff.conf` as
+`/etc/systemd/system/appflowy-refresh.service.d/60-storage-backoff.conf`.
+Check the combined service with `systemd-analyze verify`, reload systemd and
+resume the timer. Verify a scheduled refresh and a signed-out snapshot read.
+Roll back by pausing the timer while idle, restoring the original script
+and drop-in state, reloading systemd and resuming the timer.
+
+An S3 HTTP 502, 503 or 504 records a temporary failure and leaves the saved
+snapshot in place. The existing timer skips refresh work until the retry
+marker is at least 90 seconds old. Other errors follow the original
+failure path and the next ordinary timer invocation. After a backup,
+verify that normal refreshes resume and the public snapshot still matches
+the saved document.
+
 ## GoTrue shutdown on Asrock
 
 The pinned GoTrue image starts authentication through `/start.sh`. The
