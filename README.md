@@ -60,6 +60,18 @@ For deploying services:
 ./services-pkgx-deploy.sh --playbook=services/specific-playbook.yml --inventory=services/custom-inventory.yml
 ```
 
+The Services workflow installs its pinned Ansible collections from a signed
+bundle tag in this repository. Changes to `requirements.yml` require a new
+bundle and matching `.gitea/ansible-collections.lock`. Download the exact
+collections with `ansible-galaxy collection download -r requirements.yml`,
+verify their publisher checksums, and commit the archives and `SHA256SUMS` in an
+artifact-only commit under `collections/`. Sign the tag
+`ansible-collections-<SHA-256 of collections/SHA256SUMS>` on the artifact commit.
+Push that tag as `refs/ansible-collections/<SHA-256 of collections/SHA256SUMS>`
+so regular Git checkouts only fetch it when needed. The lock records the
+requirements SHA-256, artifact commit ID, and manifest SHA-256 in that order.
+List archive names with a `./` prefix in `collections/SHA256SUMS`.
+
 ### Infrastructure Deployment
 
 For managing infrastructure resources:
