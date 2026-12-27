@@ -22,6 +22,8 @@ name: Services Deployment Workflow
       - "!services/matterbridge/**"
       - "ansible.cfg"
       - "requirements.yml"
+      - ".gitea/ansible-collections.lock"
+      - ".gitea/install-ansible-collections.sh"
       - ".gitattributes"
       - ".git-crypt/**"
       - "setup-ansible.sh"
@@ -70,6 +72,11 @@ jobs:
             exit 0
           fi
           git diff --name-only --no-renames -z "$BEFORE_SHA" "$AFTER_SHA" -- > "$changed_files"
+          bundle_changes=$(git diff --name-only --no-renames "$BEFORE_SHA" "$AFTER_SHA" -- \
+            requirements.yml .gitea/ansible-collections.lock .gitea/install-ansible-collections.sh)
+          if [[ -n "$bundle_changes" ]]; then
+            echo 'verify_collections=true' >> "$GITHUB_OUTPUT"
+          fi
 
           selected_role=
           while IFS= read -r -d '' path; do
@@ -115,13 +122,17 @@ jobs:
           fi
 
       - name: setup-pkgx
-        if: steps.check_changes.outputs.playbook != ''
+        if: ${{ steps.check_changes.outputs.playbook != '' || steps.check_changes.outputs.verify_collections == 'true' }}
         uses: pkgxdev/setup@4d4ae97af87ccb39ab8be4e073dea697fef2c6f7 # v5.0.0
         with:
           version: "2.11.1"
           +: ansible
             ssh
             python
+
+      - name: Install pinned Ansible collections
+        if: ${{ steps.check_changes.outputs.playbook != '' || steps.check_changes.outputs.verify_collections == 'true' }}
+        run: ./.gitea/install-ansible-collections.sh
 
       - name: Install dependencies
         if: steps.check_changes.outputs.playbook != ''
