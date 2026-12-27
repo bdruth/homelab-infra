@@ -29,7 +29,6 @@ gitea_act_runner_dir: "/opt/gitea-act-runner"
 
 # Runner configuration
 gitea_act_runner_name: "{{ inventory_hostname }}"
-gitea_act_runner_labels: "ubuntu-latest:docker://node:20-bookworm"
 
 # Docker configuration
 gitea_act_runner_privileged: false
@@ -64,7 +63,7 @@ ansible-playbook -i inventory.yml ansible/gitea-act-runner/main.yml
 
 ## Runner Labels
 
-The runner can be configured with custom labels to define the environments it supports. The default is `ubuntu-latest:docker://node:20-bookworm`, which provides a Node.js environment.
+Jobs with `runs-on: ubuntu-latest` and no `container` use the default Node.js 24.24.0 Bookworm image, pinned by digest in `defaults/main.yml`. Set `gitea_act_runner_labels` to override the default labels.
 
 ## Security Considerations
 

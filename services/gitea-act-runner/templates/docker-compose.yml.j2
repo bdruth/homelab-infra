@@ -10,7 +10,7 @@ services:
       - GITEA_INSTANCE_URL={{ gitea_act_runner_instance_url }}
       - GITEA_RUNNER_REGISTRATION_TOKEN={{ gitea_act_runner_registration_token }}
       - GITEA_RUNNER_NAME={{ gitea_act_runner_name | default(inventory_hostname) }}
-      - GITEA_RUNNER_LABELS={{ gitea_act_runner_labels | default('ubuntu-latest:docker://node:20-bookworm') }}
+      - GITEA_RUNNER_LABELS={{ gitea_act_runner_labels }}
     volumes:
       - {{ gitea_act_runner_dir }}/data:/data
       - {{ gitea_act_runner_dir }}/config.yaml:/config.yaml:ro
