@@ -40,3 +40,14 @@
 # Disk I/O monitoring
 [[inputs.diskio]]
   skip_serial_number = true
+{% if disk_monitoring_collect_nvidia_power | default(false) | bool %}
+
+# Compare GPU activity with the network UPS's load and runtime history.
+[[inputs.nvidia_smi]]
+  interval = "15s"
+  timeout = "5s"
+  startup_error_behavior = "ignore"
+  namepass = ["nvidia_smi"]
+  fieldinclude = ["power_draw", "utilization_gpu"]
+  taginclude = ["host", "index"]
+{% endif %}
