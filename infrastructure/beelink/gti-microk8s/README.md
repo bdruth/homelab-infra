@@ -26,5 +26,14 @@ and verify its restore with [the dqlite checker](check-dqlite-restore.sh).
 Verify DNS, allowed and denied routes, ordinary pod creation, and the registry,
 Fission, NATS and volume checks before accepting the rollout.
 
+After the temporary witness pod is Ready, run
+`sudo ./check-calico-witness-service.sh <namespace>` on GTi before starting
+its allowed and denied clients. Kubernetes can mark the pod and its
+EndpointSlice ready before kube-proxy has installed the IPv4 forwarding rule.
+The helper waits for the matching EndpointSlice and iptables destination.
+Keep the actual HTTP checks from both clients against the pod IP, the
+Service ClusterIP and the fully qualified Service name. If the helper times
+out or either client gives the wrong result, stop the rollout.
+
 [Calico 3.33.1 release](https://github.com/projectcalico/calico/releases/tag/v3.33.1) ·
 [Calico upgrade documentation](https://docs.tigera.io/calico/latest/operations/upgrading/kubernetes-upgrade)
