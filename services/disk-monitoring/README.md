@@ -71,6 +71,16 @@ ansible-playbook -i inventory.yml disk-monitoring-only.yml
 
 A companion tool for creating Grafana dashboards for disk monitoring is available in `ansible/tools/grafana/`. See the [README](../tools/grafana/README.md) in that directory for more information.
 
+### GTi GPU metrics
+
+On `beelink-gti`, Telegraf samples NVIDIA GPU power (`power_draw`, in watts)
+and utilization (`utilization_gpu`, in percent) every 15 seconds. In Grafana,
+look up the `nvidia_smi` measurement in the datasource backed by `disk_monitoring` and
+group by `host` and GPU `index` to see both GPUs. Use the same time range in the
+datasource backed by `ups_monitoring` to compare GPU activity with BR1300G load and
+estimated runtime. The GPU readings cover the GPU boards. UPS load covers all
+equipment connected to the battery-backed outlets.
+
 ## Host-Specific Configuration
 
 Create host-specific variable files in `vars/hostname.yml` to customize settings for individual hosts.
