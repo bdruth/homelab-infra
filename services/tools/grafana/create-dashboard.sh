@@ -36,16 +36,16 @@ set -e
 # Setup Python environment and run the dashboard creation script
 cd "${SCRIPT_DIR}"
 echo "=== Setting up Python environment ==="
-uv sync
+uv sync --locked
 
 echo "=== Creating Grafana dashboard ==="
 if [[ "$WITH_ALERTS" == true ]]; then
-    uv run python create-grafana-dashboard.py \
+    uv run --locked python create-grafana-dashboard.py \
         --grafana-url "$GRAFANA_URL" \
         --api-key "$GRAFANA_API_KEY" \
         --with-alerts
 else
-    uv run python create-grafana-dashboard.py \
+    uv run --locked python create-grafana-dashboard.py \
         --grafana-url "$GRAFANA_URL" \
         --api-key "$GRAFANA_API_KEY"
 fi

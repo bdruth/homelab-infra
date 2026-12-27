@@ -8,7 +8,7 @@ The `create-grafana-dashboard.py` script creates a disk monitoring dashboard in 
 
 ### Prerequisites
 
-- Python 3.7+
+- Python 3.13 or newer and uv
 - Access to a Grafana instance with API permissions
 - InfluxDB configured to receive data from Telegraf
 
@@ -17,8 +17,8 @@ The `create-grafana-dashboard.py` script creates a disk monitoring dashboard in 
 Install dependencies with:
 
 ```bash
-cd ansible/tools/grafana
-uv sync
+cd services/tools/grafana
+uv sync --locked
 ```
 
 ### Usage
@@ -33,15 +33,13 @@ export GRAFANA_API_KEY="your-grafana-api-key"
 Run the script:
 
 ```bash
-uv run python create-grafana-dashboard.py --with-alerts
+./create-dashboard.sh --with-alerts
 ```
 
 ### Options
 
-- `--grafana-url URL`: Override the Grafana URL (default: uses GRAFANA_URL env var)
-- `--api-key KEY`: Override the API key (default: uses GRAFANA_API_KEY env var)
-- `--with-alerts`: Create alert rules in addition to the dashboard
-- `--help`: Show help message
+Omit `--with-alerts` to create or update the dashboard alone. The shell wrapper reads the
+Grafana URL and API key from the environment.
 
 ## Related Ansible Role
 
