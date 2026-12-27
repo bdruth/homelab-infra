@@ -1,0 +1,14 @@
+---
+services:
+  maglit:
+    image: ghcr.io/bdruth/maglit@sha256:edf891dbb6ad224fbfc11823d37bdfc60e97350e190059d1d949d6b20ef13cbe
+    ports: !reset []
+    networks:
+      authelia:
+        aliases:
+          - maglit-backend
+
+networks:
+  authelia:
+    external: true
+    name: authelia_net
