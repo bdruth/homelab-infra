@@ -10,6 +10,12 @@ mounts.
   mounted filesystem at `/srv/graylog-snapshots`.
 - Supply the existing `graylog.env` and `datanode.env` from the protected host
   backup as root-owned files with mode `0600`.
+- The verified Dec 26 deployment bundle is in `deployment-2026-12-26` alongside
+  the Proxmox Main off-host Graylog checkpoints. Check `DEPLOYMENT.SHA256SUMS`
+  and extract the archive in root-only scratch. It includes the live
+  OpenSearch configuration and keystores, the backup administrator
+  credential, and the active units and drop-ins. Use the templates to render
+  new container PID paths during reconstruction.
 - Make the pinned images available locally. Data Node 7.2.3 uses the bundled
   OpenSearch 2.19.6 distribution at the path set in `create-container.sh`.
   The internal bridge is

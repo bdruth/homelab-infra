@@ -1,0 +1,14 @@
+[Unit]
+Description=Expire verified Asrock Graylog backup pairs beyond 21 days
+After=network-online.target homelab-graylog-backup.service
+Wants=network-online.target
+RequiresMountsFor=/srv/graylog-snapshots
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/homelab-graylog-backup/graylog-local-retention.py expire
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=25min
