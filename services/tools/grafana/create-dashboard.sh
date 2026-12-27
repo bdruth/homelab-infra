@@ -42,12 +42,10 @@ echo "=== Creating Grafana dashboard ==="
 if [[ "$WITH_ALERTS" == true ]]; then
     uv run --locked python create-grafana-dashboard.py \
         --grafana-url "$GRAFANA_URL" \
-        --api-key "$GRAFANA_API_KEY" \
         --with-alerts
 else
     uv run --locked python create-grafana-dashboard.py \
-        --grafana-url "$GRAFANA_URL" \
-        --api-key "$GRAFANA_API_KEY"
+        --grafana-url "$GRAFANA_URL"
 fi
 
 echo "=== Dashboard creation completed ==="
