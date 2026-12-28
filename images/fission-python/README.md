@@ -10,7 +10,7 @@ See the included Apache 2.0 license and notice.
 These GTi registry references were verified against the release archives for
 `python-minimal-20261204`.
 
-| Component | Deployed registry reference |
+| Component | Archived registry reference |
 | --- | --- |
 | Runtime | `localhost:32000/python-env@sha256:9080765ce1c1792083a3f332c52a541289a7da2c480d50ef28dba2f727ad026f` |
 | Builder | `localhost:32000/python-build@sha256:beb2d9812428616a5775ad0d2ecf16f08f3aa47b243d10c326ca02992ead3752` |
@@ -30,6 +30,10 @@ docker buildx build --platform linux/amd64 --load -t fission-python:runtime imag
 docker buildx build --platform linux/amd64 --load -t fission-python:builder images/fission-python/builder
 ```
 
+The runtime build uses `runtime/requirements.txt` and the shared
+`runtime/urllib3-requirements.txt` lock. The checksum manifest verifies
+`runtime/requirements.deployed.txt` against the archived deployment.
+
 The runtime build verifies the hashes of its Python distributions and the
 setuptools wheel used to build bjoern and MarkupSafe. It removes setuptools
 after installing the runtime dependencies. Update the version and hash
@@ -41,6 +45,23 @@ because the official Alpine 3.23 mirror retired `3.8.2-r0`.
 The builder recipe uses the existing quoted `defaultBuildCmd`.
 `builder/defaultBuildCmd.deployed` preserves the exact archived entrypoint.
 The checksum manifest covers the recovered inputs.
+
+## Build the urllib3 patch for the current GTi runtime
+
+Both GTi Fission environments use the runtime digest pinned in
+`runtime/Dockerfile.urllib3`. Build from that digest to preserve the current
+server source and other installed packages, including its Sentry version.
+The shared lock pins the [urllib3 2.8.1 security release](https://urllib3.readthedocs.io/en/stable/changelog.html#id1).
+
+Run on GTi with access to the loopback registry.
+
+```sh
+base=$(awk 'NR == 1 {print $2}' images/fission-python/runtime/Dockerfile.urllib3)
+podman pull --tls-verify=false "$base"
+podman build --pull=never --platform linux/amd64 \
+  -f images/fission-python/runtime/Dockerfile.urllib3 \
+  -t localhost/fission-python:urllib3-2.8.1 images/fission-python/runtime
+```
 
 Verify both built images and retain the known-good release archives before
 publishing any new image digest or changing either Fission environment.

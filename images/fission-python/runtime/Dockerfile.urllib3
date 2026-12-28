@@ -1,0 +1,7 @@
+FROM localhost:32000/python-env@sha256:7c0556c4d2c8a50b9cd56410cec726da2a76e6f3e735c1e132a2c9b6dc0ad253
+
+COPY urllib3-requirements.txt /tmp/fission-urllib3-requirements.txt
+RUN python3 -m pip install --no-deps --require-hashes --only-binary=:all: --no-cache-dir \
+        -r /tmp/fission-urllib3-requirements.txt \
+    && python3 -m pip check \
+    && rm /tmp/fission-urllib3-requirements.txt
