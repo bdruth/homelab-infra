@@ -6,11 +6,13 @@ name: S3 Writer Fence Checks
     branches: [main]
     paths:
       - "infrastructure/nas/s3-writer-pause/**"
+      - "infrastructure/nas/docker-backup/**"
       - ".gitea/workflows/s3-writer-fence.yml"
   push:
     branches: [main]
     paths:
       - "infrastructure/nas/s3-writer-pause/**"
+      - "infrastructure/nas/docker-backup/**"
       - ".gitea/workflows/s3-writer-fence.yml"
 
 permissions:
@@ -30,3 +32,6 @@ jobs:
       - name: Test the writer fence
         working-directory: infrastructure/nas/s3-writer-pause
         run: python3 -m unittest -v test_fence
+      - name: Test Hyper Backup job inventory
+        working-directory: infrastructure/nas/docker-backup
+        run: python3 -m unittest -v test_hyper_backup_inventory test_storage_readiness
