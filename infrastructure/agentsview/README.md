@@ -27,8 +27,9 @@ loopback and the beelink proxy. It generates a separate staging token.
 
 The pin is `agentsview_pilot_version` in `pilot.yml`. CT104 runs 0.52.0
 since December 21, 2026. Version 0.52 changes `sessions.db` in a way older
-releases cannot read, so never lower the pin. Before raising it, take a
-Proxmox snapshot with the service stopped. The 0.46.1 to 0.52.0 upgrade
+releases cannot read, so never lower the pin. Use the
+[side-by-side staging procedure](#staging-a-schema-changing-upgrade) for a
+schema-changing upgrade. The 0.46.1 to 0.52.0 upgrade
 spent about 20 minutes in startup maintenance and then nearly 3 hours
 re-reading all sessions. New transcripts are not indexed during that time,
 so the ingestion check reports them as overdue.
@@ -89,6 +90,38 @@ configuration is retained at
 with `docker exec nginx nginx -t` before reloading either route. LXC 104
 uses the original Synology bearer token so existing browser sign-ins
 continue to work across cutover and rollback.
+
+## Staging a schema-changing upgrade
+
+Keep CT104 serving during the candidate's migration and index build. In the
+0.53.0 restore rehearsal the candidate took about 31 minutes to start listening
+and 90 minutes to provide authenticated full-text search.
+
+Check available space in the Proxmox thin pool and on the physical iMac Pro.
+A linked clone shares the checkpoint blocks, then consumes space as either
+guest writes. Budget for that growth and the snapshots held for rollback.
+During a coordinated checkpoint, let the mirror finish, stop the AgentsView
+service, take a named snapshot of CT104, then start the original service.
+
+Set `checkpoint` to the verified snapshot name and `staging_ctid` to an unused
+CT ID. On `imac-pro-pve`, request the linked clone explicitly.
+
+```sh
+pct clone 104 "$staging_ctid" --full 0 --snapname "$checkpoint" \
+  --hostname agentsview-upgrade-test
+```
+
+Check that Proxmox linked the root, `/data` and `/sources` volumes in the same
+thin pool. The snapshot includes `/sources` even though the scheduled backup
+excludes it. Before starting the clone, remove its copied network interfaces
+and disable automatic startup, the original app unit, the mirror and ingestion
+timers. Run the candidate with `--no-sync` and verify authenticated search on
+loopback. Confirm both expected matches and an empty result for a known absent
+term after indexing.
+
+Keep the original guest and checkpoint available for rollback. Before changing
+the live route or version pin, verify that the candidate can catch up to the
+current transcript archive and serve the expected search results.
 
 ## Codex ingestion and capacity
 
