@@ -60,6 +60,38 @@ Without a volume limit, `observed` returns 0 with the measured intervals.
 `busy` returns 1 for competing backup activity or a breached volume limit.
 `unavailable` returns 2 for an unreadable or changing storage baseline.
 
+## Verify jobs after a Hyper Backup package update
+
+Run the read-only inventory before the update and again after the package
+returns to service, before the next scheduled backup. On the NAS, pass the
+ID of any separately maintained wrapper task.
+
+```sh
+umask 077
+sudo -n /usr/local/bin/python3.13 -I hyper_backup_inventory.py --extra-schedule 19 > before.json
+```
+
+Repeat with `after.json`. Verify the package version and compare the
+definitions in the two receipts.
+
+```sh
+jq -S .definitions before.json > before-definitions.json
+jq -S .definitions after.json > after-definitions.json
+diff -u before-definitions.json after-definitions.json
+```
+
+The inventory fingerprints job settings, repository settings, and native
+scheduler records. It checks that the scheduler reports the matching ID,
+state, and frequency. The receipts omit credentials and commands. Review
+differences before relying on the schedule, then verify an ordinary scheduled
+backup and restore a representative file from its completed archive.
+
+A DSM configuration export omits schedules created by Hyper Backup. Keep the
+repository access and archive verification material available for Synology's
+supported relinking procedure. Relinking a multiversion archive requires the
+original destination, and a repository can be linked to one task at a time.
+[DSM configuration backup][configuration-backup] · [Relinking backup tasks][relink]
+
 ## Rollback after a pilot
 
 The bundled `legacy-task19.sh` is the original script extracted from the existing task 19 scheduler record. The supplied configuration starts in legacy mode. Before enabling selective mode, save and verify the installer copy of the original DSM scheduler command.
@@ -72,3 +104,7 @@ repository and schedule are managed by the existing DSM configuration.
 [rotation]: https://kb.synology.com/en-in/DSM/help/HyperBackup/data_backup_settings?version=7
 
 [diskstats]: https://docs.kernel.org/admin-guide/iostats.html
+
+[configuration-backup]: https://kb.synology.com/en-au/DSM/help/DSM/AdminCenter/system_configbackup
+
+[relink]: https://kb.synology.com/en-af/DSM/tutorial/How_to_relink_to_existing_backup_tasks_of_Hyper_Backup
