@@ -83,6 +83,10 @@ jobs:
 
           selected_role=
           while IFS= read -r -d '' path; do
+            # The role loads vars/main.yml. The example is copied during setup.
+            if [[ "$path" =~ ^services/[^/]+/vars/main\.example\.yml$ ]]; then
+              continue
+            fi
             case "$path" in
               services/pihole/*|services/dnsdist/*|services/matterbridge/*) continue ;;
               services/*/*)
