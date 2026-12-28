@@ -162,7 +162,7 @@ gpt_researcher_ollama_embed_model: "nomic-embed-text" # Ollama model to use for 
 copilot_api_install_dir: "/opt/copilot-api" # Installation directory (token persists under data/)
 copilot_api_port: "4141" # Host loopback port for the proxy
 copilot_api_image: "gitea.example.com/<owner>/copilot-api" # Image published by Gitea Actions
-copilot_api_image_tag: "0698fbe@sha256:6307a01db09936d7201befce407685c394220120eaf4988cd1362a79fb97f204" # Immutable image reference
+copilot_api_image_tag: "0389023@sha256:a9291253e40af410a420f836209c532b682a15a6eecc6baade4addc5c578680c" # Immutable image reference
 copilot_api_github_token: "" # GitHub token from `npx copilot-api@latest auth --show-token` (store in real vars/main.yml)
 copilot_api_account_type: "individual" # Copilot account type: individual, business, enterprise
 copilot_api_rate_limit_seconds: 30 # Minimum seconds between requests (anti-abuse-detection)
