@@ -14,6 +14,30 @@ Use one operator checkout and keep the journal and saved plan in the same
 private directory throughout the window. The controller uses the existing
 `gitea.cusack-ruth.name` login in `tea` and the checked-in Pi-hole SSH host keys.
 
+## Qualify the RustFS storage layout
+
+The Synology MinIO source uses four containers with two data paths each. All
+eight paths form one erasure set on the same Btrfs volume. Keep that layout
+together for source recovery. RustFS 1.1.0 refused to start in isolated tests
+with eight directories on one device and with two local directories per peer
+on one device. Use separate physical drives for a RustFS erasure-coded layout.
+See the [RustFS storage guidance](https://docs.rustfs.com/en/installation/requirement/checklists/hardware-checklists).
+
+For the Synology rehearsal, use one dedicated RustFS data directory mounted
+at `/data` and set `RUSTFS_VOLUMES=/data`. Keep it separate from the MinIO drive
+paths and the protected recovery copies. The earlier isolated Synology test
+restored all seven buckets into one directory on RustFS 1.0.7. This layout
+relies on the Synology storage pool for disk redundancy and on independent
+backups for recovery from pool loss.
+
+Before pausing writers, qualify the exact target release on Synology during a
+quiet storage window. Use a disposable working copy of the prior target and
+require authenticated read, write, and restart checks. Verify the complete
+seven-bucket inventory, version mappings, delete markers, and an independent
+restore. Keep the original MinIO stack and the sealed recovery copies for
+rollback. Verify the target on Synology before seeking production cutover
+approval.
+
 ## Read-only preflight
 
 Run from this directory with the authorized Gitea login and root SSH access to
