@@ -6,7 +6,7 @@ COPY apk-packages.amd64.txt /tmp/fission-apk-packages.txt
 RUN xargs apk add --no-cache < /tmp/fission-apk-packages.txt \
     && rm /tmp/fission-apk-packages.txt
 
-COPY build-requirements.txt requirements.txt /app/
+COPY build-requirements.txt requirements.txt urllib3-requirements.txt /app/
 RUN pip3 install --require-hashes --only-binary=:all: --target /tmp/fission-build-tools -r build-requirements.txt \
     && PYTHONPATH=/tmp/fission-build-tools pip3 install --no-build-isolation --require-hashes -r requirements.txt \
     && rm -rf /tmp/fission-build-tools
