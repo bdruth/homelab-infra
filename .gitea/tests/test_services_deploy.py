@@ -104,6 +104,19 @@ class ServicesDeploymentTest(unittest.TestCase):
                 after = self.commit(str(Path(playbook).with_name("README.md")))
                 self.assertEqual(self.classify(before, after)[0], f"playbook={playbook}\n")
 
+    def test_role_variable_examples_do_not_deploy(self):
+        before = self.fixture()
+        after = self.commit("services/agentsview/vars/main.example.yml")
+        self.assertEqual(self.classify(before, after)[0], "")
+
+    def test_role_variables_still_deploy_with_other_role_examples(self):
+        before = self.fixture()
+        after = self.commit(
+            "services/agentsview/vars/main.yml",
+            "services/nvidia-gpu/vars/main.example.yml",
+        )
+        self.assertEqual(self.classify(before, after)[0], f"playbook={PLAYBOOK}\n")
+
     def test_only_infrastructure_owned_services(self):
         before = self.fixture()
         after = self.commit("services/pihole/main.yml", "services/dnsdist/main.yml", "services/matterbridge/main.yml")

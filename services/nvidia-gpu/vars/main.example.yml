@@ -58,7 +58,7 @@ whisper_asr_compute_type: "{% if nvidia_install_gpu_drivers | bool %}float16{% e
 
 # Open WebUI configuration
 open_webui_install_dir: "/opt/open-webui" # Installation directory
-open_webui_image_tag: "main" # Image tag (e.g. "main" for latest, or pin to a release like "v0.9.5")
+open_webui_image_tag: "v0.14.3@sha256:ae2ef439620b3f3b1feeddcbf2ef153710788b7a0092b97095358518bff0851f"
 open_webui_port: "3000" # Port for Open WebUI
 open_webui_enable_web_search: true # Enable web search
 open_webui_enable_search_query_generation: true # Enable search query generation
@@ -179,7 +179,7 @@ open_terminal_port: "8000" # Host port for the Open Terminal API
 # Open WebUI user ids allowed to use the terminal. Empty means admin-only.
 # Everyone listed shares one container, home folder and sudo.
 open_webui_terminal_user_ids: []
-open_terminal_image_tag: "0.14.4" # Image tag, optionally with @sha256:<digest> to pin
+open_terminal_image_tag: "0.19.4@sha256:0459a16ffe2405a36d0c9b968eec8af357906f141697ff3c3daaf2008cb8768f"
 open_terminal_api_key: "" # Generate with `openssl rand -hex 24` (store in real vars/main.yml)
 
 # SearXNG configuration
@@ -198,7 +198,7 @@ searxng_secret_key: "" # Generate with `openssl rand -hex 32` (store in real var
 chatgpt_proxy_install_dir: "/opt/chatgpt-proxy" # Installation directory (seat logins live under seats/)
 chatgpt_proxy_network: "chatgpt-proxy" # Private container network shared by the router and seats
 chatgpt_proxy_router_port: "8090" # Host port Open WebUI uses to reach the router
-chatgpt_proxy_router_image_tag: "2.11.9" # Caddy image tag
+chatgpt_proxy_router_image_tag: "2.11.9@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424"
 chatgpt_proxy_chatmock_repo: "https://github.com/RayBytes/ChatMock.git" # ChatMock source, built into an image on the host
 chatgpt_proxy_chatmock_ref: "be9e8e62864c83953dc9c7b9e307c4ec61825f32" # Pinned commit (the published image predates GPT-6 support)
 chatgpt_proxy_image_tag: "{{ chatgpt_proxy_chatmock_ref[:12] }}" # Local image tag derived from the commit
