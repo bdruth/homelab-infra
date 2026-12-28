@@ -25,13 +25,16 @@
     - "{{ searxng_install_dir }}/config"
     - "{{ searxng_install_dir }}/data"
 
-- name: Install OpenStreetMap request identification for SearXNG
+- name: Install SearXNG Wikimedia engine overlays
   ansible.builtin.copy:
-    src: openstreetmap_contact.py
-    dest: "{{ searxng_install_dir }}/openstreetmap_contact.py"
+    src: "{{ item }}"
+    dest: "{{ searxng_install_dir }}/{{ item }}"
     owner: root
     group: root
     mode: "0644"
+  loop:
+    - wikidata_action.py
+    - openstreetmap_contact.py
   notify: Restart SearXNG service
 
 - name: Template SearXNG settings
