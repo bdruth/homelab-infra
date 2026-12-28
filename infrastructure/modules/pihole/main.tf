@@ -28,15 +28,23 @@ data "http" "pihole_latest_release" {
   url                = "https://api.github.com/repos/pi-hole/pi-hole/releases/latest"
   request_timeout_ms = 10000
 
-  retry {
-    attempts     = 3
-    min_delay_ms = 2000
-    max_delay_ms = 5000
+  lifecycle {
+    postcondition {
+      condition = self.status_code == 200 && try(
+        can(regex("^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$", jsondecode(self.response_body).tag_name)) &&
+        tostring(jsondecode(self.response_body).name) == jsondecode(self.response_body).name &&
+        trimspace(jsondecode(self.response_body).name) != "" &&
+        jsondecode(self.response_body).draft == false &&
+        jsondecode(self.response_body).prerelease == false,
+        false,
+      )
+      error_message = "GitHub returned HTTP ${self.status_code} or invalid stable Pi-hole release metadata. Check the GitHub rate limit or release response before retrying a full deployment."
+    }
   }
 }
 
 locals {
-  pihole_latest_release     = jsondecode(data.http.pihole_latest_release.response_body).name
+  pihole_latest_release     = try(jsondecode(data.http.pihole_latest_release.response_body).name, null)
   install_backup_extra_vars = "{\"install_backup_crontab\": true}"
   install_backup            = var.install_backup_crontab ? "-e '${local.install_backup_extra_vars}'" : ""
   install_backup_arguments  = var.install_backup_crontab ? ["-e", local.install_backup_extra_vars] : []
