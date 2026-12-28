@@ -100,7 +100,7 @@ jobs:
         if: steps.scope.outputs.deploy == 'true'
         run: |
           source .gitea/deployment-key.sh
-          ./pkgx-deploy.sh
+          ./pkgx-deploy.sh --locked-collections
         env:
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           PM_API_TOKEN_SECRET: ${{ secrets.PM_API_TOKEN_SECRET }}
