@@ -25,6 +25,15 @@
     - "{{ searxng_install_dir }}/config"
     - "{{ searxng_install_dir }}/data"
 
+- name: Install OpenStreetMap request identification for SearXNG
+  ansible.builtin.copy:
+    src: openstreetmap_contact.py
+    dest: "{{ searxng_install_dir }}/openstreetmap_contact.py"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart SearXNG service
+
 - name: Template SearXNG settings
   ansible.builtin.template:
     src: searxng-settings.yml.j2
