@@ -8,7 +8,8 @@ if [[ $# == 1 && $1 == --verify-collections ]]; then
     ansible --version
     python --version
     ssh -V
-    exec ./.gitea/install-ansible-collections.sh
+    ./.gitea/install-ansible-collections.sh
+    exec ./setup-ansible.sh --python-only
   '
 fi
 

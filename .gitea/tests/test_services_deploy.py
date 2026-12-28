@@ -11,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".gitea/workflows/services-deploy.yml"
+INFRASTRUCTURE_WORKFLOW = ROOT / ".gitea/workflows/infrastructure-deploy.yml"
 INCIDENT_BEFORE = "b75173c1789da9ff1e5e58c177d2ff6ce2c874be"
 INCIDENT_AFTER = "8eb81513559a11a9f9d25198d54e75c51c3b781a"
 PLAYBOOK = "services/agentsview/test-playbook.yml"
@@ -22,6 +23,11 @@ class ServicesDeploymentTest(unittest.TestCase):
         workflow = yaml.safe_load(WORKFLOW.read_text())
         cls.steps = workflow["jobs"]["services-deploy"]["steps"]
         cls.guard = next(step for step in cls.steps if step.get("id") == "check_changes")
+        infrastructure = yaml.safe_load(INFRASTRUCTURE_WORKFLOW.read_text())
+        cls.infrastructure_steps = infrastructure["jobs"]["infrastructure-deploy"]["steps"]
+        cls.infrastructure_guard = next(
+            step for step in cls.infrastructure_steps if step.get("id") == "scope"
+        )
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -53,10 +59,11 @@ class ServicesDeploymentTest(unittest.TestCase):
         self.git("init", "-q")
         return self.commit("README.md", PLAYBOOK, *paths)
 
-    def classify(self, before, after):
+    def classify(self, before, after, guard=None):
         self.output.write_text("")
+        guard = self.guard if guard is None else guard
         result = subprocess.run(
-            ["bash", "-e", "-o", "pipefail", "-c", self.guard["run"]],
+            ["bash", "-e", "-o", "pipefail", "-c", guard["run"]],
             cwd=self.repo,
             env=dict(os.environ, BEFORE_SHA=before, AFTER_SHA=after, GITHUB_OUTPUT=str(self.output)),
             capture_output=True,
@@ -112,13 +119,30 @@ class ServicesDeploymentTest(unittest.TestCase):
 
     def test_toolchain_and_bundle_changes_verify_collections_without_deploying(self):
         before = self.fixture()
-        for path in ("services-pkgx-deploy.sh", "requirements.yml"):
+        for path in (
+            "services-pkgx-deploy.sh", "requirements.yml",
+            "setup-ansible.sh", "ansible-python-requirements.txt",
+        ):
             with self.subTest(path=path):
                 self.git("checkout", "-q", "--detach", before)
                 after = self.commit(path)
                 self.assertEqual(self.classify(before, after)[0], "verify_collections=true\n")
                 after = self.commit("services/agentsview/README.md")
                 self.assertEqual(self.classify(before, after)[0], "verify_collections=true\n")
+
+    def test_infrastructure_bootstrap_change_runs_verification_only(self):
+        before = self.fixture()
+        after = self.commit(
+            "pkgx-deploy.sh", "setup-ansible.sh", "ansible-python-requirements.txt",
+            "services-pkgx-deploy.sh", ".gitea/workflows/services-deploy.yml",
+            ".gitea/workflows/infrastructure-deploy.yml", ".gitea/tests/test_services_deploy.py",
+        )
+        self.assertEqual(self.classify(before, after, self.infrastructure_guard)[0], "deploy=false\n")
+        after = self.commit("services/pihole/tasks/main.yml")
+        self.assertEqual(self.classify(before, after, self.infrastructure_guard)[0], "deploy=true\n")
+        for step in self.infrastructure_steps:
+            if {"GIT_CRYPT_KEY", "DEPLOY_SSH_PRIVATE_KEY"} & step.get("env", {}).keys():
+                self.assertIn("steps.scope.outputs.deploy == 'true'", step["if"])
 
     def test_root_dependencies_and_unlisted_services(self):
         before = self.fixture()
