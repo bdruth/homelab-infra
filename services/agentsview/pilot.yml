@@ -5,11 +5,11 @@
   hosts: all
   gather_facts: false
   vars:
-    # CT104 ran 0.52.0 from 2026-12-21. 0.52 migrates sessions.db one way, so
-    # an older pin here would leave the unit pointing at a binary that cannot
-    # open the archive. Take a Proxmox snapshot before raising the pin.
-    agentsview_pilot_version: "0.52.0"
-    agentsview_pilot_sha256: 2435b7ef4029297aeeee9dd3c36cfd9a0b77f83562d8fe763849d97c18c38489
+    # Major schema changes require the side-by-side staging procedure in
+    # infrastructure/agentsview/README.md. Keep the original data volume and
+    # binary together for rollback.
+    agentsview_pilot_version: "0.53.0"
+    agentsview_pilot_sha256: 875b6d56302733ed0360ab4a1bf08f61bd3133423f61fd713331d77e977bffc6
     agentsview_pilot_dir: /opt/agentsview/{{ agentsview_pilot_version }}
     # Expected [vector] settings in /data/config.toml. AgentsView rewrites
     # config.toml with its own TOML encoder, so this play only checks them.
