@@ -1,4 +1,4 @@
-"""Regression coverage for a workflow edit during the quiet drain."""
+"""Regression coverage for writer scope and workflow edits during the drain."""
 import json
 from pathlib import Path
 import tempfile
@@ -9,6 +9,36 @@ import fence
 
 
 class PauseTest(unittest.TestCase):
+    def test_old_workflow_scope_can_restore_but_cannot_confirm_a_hold(self):
+        amazon = "bruth/amazon-to-monarch/sync.yml"
+        configured = {"/".join(workflow) for workflow in fence.WORKFLOWS}
+        self.assertIn(amazon, configured)
+        original = configured - {amazon}
+        old = {"phase": "drained", "workflow_before": dict.fromkeys(original),
+               "changed_workflows": sorted(original)}
+        fence.verify_journal_workflows(old, fence.WORKFLOWS, allow_previous=True)
+        with self.assertRaisesRegex(RuntimeError, "scope differs"):
+            fence.check_held(None, None, old)
+
+        old["changed_workflows"].append(amazon)
+        with self.assertRaisesRegex(RuntimeError, "unexpected workflow"):
+            fence.verify_journal_workflows(old, fence.WORKFLOWS, allow_previous=True)
+
+    def test_old_plan_cannot_start_a_pause(self):
+        amazon = "bruth/amazon-to-monarch/sync.yml"
+        metadata = {"/".join(workflow): {"state": "active", "contents_sha": "unchanged"}
+                    for workflow in fence.WORKFLOWS}
+        self.assertIn(amazon, metadata)
+        blue = {"enabled": True, "sha256": "original"}
+        with tempfile.TemporaryDirectory() as folder:
+            journal = Path(folder) / "journal.json"
+            expected = {"blue": blue, "workflows": {key: state for key, state in metadata.items() if key != amazon}}
+            observed = {"blue": blue, "workflows": metadata}
+            with patch.object(fence, "inspect", return_value=observed):
+                with self.assertRaisesRegex(RuntimeError, "run plan again"):
+                    fence.pause(None, None, journal, expected)
+            self.assertFalse(journal.exists())
+
     def test_workflow_edit_during_drain_leaves_that_writer_disabled(self):
         workflows = (
             ("example", "flight", "poll.yml"),

@@ -1,9 +1,14 @@
 # Scheduled S3 writer pause
 
 Use this controller during an approved MinIO migration window. It manages
-`poll.yml` and `watch.yml` in award-flight-researcher,
-`infrastructure-deploy.yml` in homelab-infra, and the Pi-hole Blue backup cron.
-Green must have no backup cron or running backup.
+`sync.yml` in amazon-to-monarch, `poll.yml` and `watch.yml` in
+award-flight-researcher, `infrastructure-deploy.yml` in homelab-infra, and
+the Pi-hole Blue backup cron. Green must have no backup cron or running backup.
+
+The Amazon-to-Monarch sync writes its state to the MinIO
+`amazon-to-monarch` bucket. Its separate test workflow can continue during the
+hold. Verify restored workflow states, then observe the next ordinary sync
+after migration. A manual sync would contact the financial providers.
 
 Use one operator checkout and keep the journal and saved plan in the same
 private directory throughout the window. The controller uses the existing
@@ -23,7 +28,10 @@ python3 fence.py plan > "$work/plan.json"
 Review the workflow revisions and states, active runs, and the expected Blue
 cron digest. Refresh the plan immediately before pausing. Coordinate any
 concurrent edits to these workflows or the crontabs with the operator holding
-the migration window.
+the migration window. Plans must include every current workflow. A journal
+from before the Amazon-to-Monarch writer was added can still restore its
+recorded states. A valid hold requires a fresh plan and pause for the
+current scope.
 
 ## During the approved window
 
