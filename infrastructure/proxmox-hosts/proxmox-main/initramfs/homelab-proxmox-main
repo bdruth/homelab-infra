@@ -1,0 +1,17 @@
+# Mac mini console, root disk, Ethernet, and USB recovery storage.
+nvme
+i915
+xhci_pci
+xhci_hcd
+usbhid
+hid_generic
+tg3
+aqc111
+uas
+usb_storage
+usbnet
+mii
+thunderbolt
+intel_lpss
+intel_lpss_acpi
+intel_lpss_pci

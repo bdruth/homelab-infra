@@ -1,0 +1,43 @@
+---
+name: Proxmox Main Initramfs Checks
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/proxmox-hosts/proxmox-main/initramfs/**"
+      - ".gitea/workflows/proxmox-main-initramfs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/proxmox-hosts/proxmox-main/initramfs/**"
+      - ".gitea/workflows/proxmox-main-initramfs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  initramfs-modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate the recovery driver list
+        working-directory: infrastructure/proxmox-hosts/proxmox-main/initramfs
+        run: |
+          awk '
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            !/^[a-z][a-z0-9_]*$/ || seen[$0]++ { invalid = 1 }
+            END {
+              if (invalid || !seen["nvme"] || !seen["i915"] || !seen["tg3"] ||
+                  !seen["aqc111"] || !seen["uas"] || !seen["usb_storage"] ||
+                  !seen["thunderbolt"]) {
+                print "Invalid or incomplete recovery driver list" > "/dev/stderr"
+                exit 1
+              }
+            }' homelab-proxmox-main
