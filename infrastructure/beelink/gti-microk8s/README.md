@@ -26,6 +26,15 @@ and verify its restore with [the dqlite checker](check-dqlite-restore.sh).
 Verify DNS, allowed and denied routes, ordinary pod creation, and the registry,
 Fission, NATS and volume checks before accepting the rollout.
 
+Use `check-calico-settings.py` to compare the saved and observed settings. Each
+snapshot is a JSON list of Calico `IPPool` and `FelixConfiguration` objects reduced
+to `kind`, `uid`, and `spec`. Use strict comparison for preflight and rollback.
+
+During the 3.33.1 candidate check, pass `--candidate-proxy-mode` with the result
+from the live kube-proxy `/proxyMode` endpoint. The checker requires iptables
+mode and VXLAN-only pools, then accounts for the exact four defaults in the
+candidate CRDs. Existing explicit settings and object identities must match.
+
 After the temporary witness pod is Ready, run
 `sudo ./check-calico-witness-service.sh <namespace>` on GTi before starting
 its allowed and denied clients. Kubernetes can mark the pod and its
