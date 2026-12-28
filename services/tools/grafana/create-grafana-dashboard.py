@@ -8,6 +8,7 @@ import json
 import yaml
 import requests
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -1000,11 +1001,14 @@ class GrafanaDashboardCreator:
 def main():
     parser = argparse.ArgumentParser(description='Create Grafana dashboard for disk monitoring')
     parser.add_argument('--grafana-url', required=True, help='Grafana URL (e.g., http://grafana.example.com:3000)')
-    parser.add_argument('--api-key', required=True, help='Grafana API key with dashboard creation permissions')
+    parser.add_argument('--api-key', default=os.environ.get('GRAFANA_API_KEY'),
+                        help='Grafana API key (defaults to GRAFANA_API_KEY)')
     parser.add_argument('--with-alerts', action='store_true', help='Also create alert rules and notification policies')
     parser.add_argument('--debug-alerts', action='store_true', help='Just examine existing alert rules and policies')
     
     args = parser.parse_args()
+    if not args.api_key:
+        parser.error('set GRAFANA_API_KEY or pass --api-key')
     
     creator = GrafanaDashboardCreator(args.grafana_url, args.api_key)
     
