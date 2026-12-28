@@ -186,7 +186,7 @@ open_terminal_api_key: "" # Generate with `openssl rand -hex 24` (store in real 
 # When install_searxng is true, Open WebUI uses it instead of open_webui_web_search_engine.
 searxng_install_dir: "/opt/searxng" # Installation directory (settings.yml is templated here)
 searxng_port: "8888" # Host port for SearXNG
-searxng_image_tag: "2026.12.23-83df62b08@sha256:1fa5cf15cee68f62cfd89b1a778e16f9177a02e39d5fc7c7674a311b2377688d" # Image tag and digest
+searxng_image_tag: "2026.12.26-34c191342@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b" # Image tag and digest
 searxng_contact_url: "" # Public mailto address or HTTPS contact page for upstream engines
 searxng_secret_key: "" # Generate with `openssl rand -hex 32` (store in real vars/main.yml)
 
