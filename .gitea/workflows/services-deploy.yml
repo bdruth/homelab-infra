@@ -27,6 +27,7 @@ name: Services Deployment Workflow
       - ".gitattributes"
       - ".git-crypt/**"
       - "setup-ansible.sh"
+      - "ansible-python-requirements.txt"
       - "services-deploy.sh"
       - "services-pkgx-deploy.sh"
       - ".gitea/deployment-key.sh"
@@ -74,7 +75,8 @@ jobs:
           git diff --name-only --no-renames -z "$BEFORE_SHA" "$AFTER_SHA" -- > "$changed_files"
           bundle_changes=$(git diff --name-only --no-renames "$BEFORE_SHA" "$AFTER_SHA" -- \
             requirements.yml .gitea/ansible-collections.lock .gitea/install-ansible-collections.sh \
-            services-pkgx-deploy.sh .gitea/workflows/services-deploy.yml)
+            setup-ansible.sh ansible-python-requirements.txt services-pkgx-deploy.sh \
+            .gitea/workflows/services-deploy.yml)
           if [[ -n "$bundle_changes" ]]; then
             echo 'verify_collections=true' >> "$GITHUB_OUTPUT"
           fi
@@ -103,7 +105,7 @@ jobs:
                 esac
                 ;;
               services/*|ansible.cfg|requirements.yml|.gitattributes|.git-crypt/*|\
-              setup-ansible.sh|services-deploy.sh|services-pkgx-deploy.sh|.gitea/*)
+              setup-ansible.sh|ansible-python-requirements.txt|services-deploy.sh|services-pkgx-deploy.sh|.gitea/*)
                 echo "Deployment withheld: the push changes shared deployment configuration"
                 exit 0
                 ;;

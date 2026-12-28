@@ -16,6 +16,7 @@ name: DNS Infrastructure Deployment
       - "deploy.sh"
       - "pkgx-deploy.sh"
       - "setup-ansible.sh"
+      - "ansible-python-requirements.txt"
       - "infrastructure/matterbridge/**"
       - "services/matterbridge/**"
       - "infrastructure/wakapi/**"
@@ -54,6 +55,11 @@ jobs:
           # Verify tooling updates on the runner before using them in a live deployment.
           if git diff --quiet --no-renames "$BEFORE_SHA" "$AFTER_SHA" -- . \
               ':(exclude)pkgx-deploy.sh' \
+              ':(exclude)setup-ansible.sh' \
+              ':(exclude)ansible-python-requirements.txt' \
+              ':(exclude)services-pkgx-deploy.sh' \
+              ':(exclude).gitea/workflows/services-deploy.yml' \
+              ':(exclude).gitea/tests/test_services_deploy.py' \
               ':(exclude).gitea/workflows/infrastructure-deploy.yml' \
               ':(exclude)infrastructure/proxmox-hosts/proxmox-main/tailnet-dns.md'; then
             echo 'deploy=false' >> "$GITHUB_OUTPUT"
@@ -68,7 +74,7 @@ jobs:
           version: "2.11.1"
           +: ssh
 
-      - name: Verify the pinned OpenTofu toolchain
+      - name: Verify OpenTofu and Ansible dependencies
         if: steps.scope.outputs.deploy == 'false'
         run: ./pkgx-deploy.sh --check-toolchain
 
