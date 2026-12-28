@@ -110,10 +110,20 @@ class ServicesDeploymentTest(unittest.TestCase):
         self.assertEqual(output, "")
         self.assertIn("shared deployment configuration", message)
 
+    def test_toolchain_and_bundle_changes_verify_collections_without_deploying(self):
+        before = self.fixture()
+        for path in ("services-pkgx-deploy.sh", "requirements.yml"):
+            with self.subTest(path=path):
+                self.git("checkout", "-q", "--detach", before)
+                after = self.commit(path)
+                self.assertEqual(self.classify(before, after)[0], "verify_collections=true\n")
+                after = self.commit("services/agentsview/README.md")
+                self.assertEqual(self.classify(before, after)[0], "verify_collections=true\n")
+
     def test_root_dependencies_and_unlisted_services(self):
         before = self.fixture()
         for path in (
-            "ansible.cfg", "requirements.yml", ".gitattributes", ".git-crypt/keys/default/example",
+            "ansible.cfg", ".gitattributes", ".git-crypt/keys/default/example",
             ".gitea/ssh_known_hosts", "services/host_vars/test.yml", "services/agentsview-extra/main.yml",
         ):
             with self.subTest(path=path):
@@ -156,7 +166,7 @@ class ServicesDeploymentTest(unittest.TestCase):
 
     def test_deploy_and_credentials_are_gated(self):
         guard_position = self.steps.index(self.guard)
-        deploy = [step for step in self.steps if "./services-pkgx-deploy.sh" in step.get("run", "")]
+        deploy = [step for step in self.steps if step.get("name") == "deploy-changed-role"]
         self.assertEqual(len(deploy), 1)
         self.assertIn('--playbook="$PLAYBOOK"', deploy[0]["run"])
         self.assertEqual(deploy[0]["env"]["PLAYBOOK"], "${{ steps.check_changes.outputs.playbook }}")
