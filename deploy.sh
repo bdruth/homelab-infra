@@ -4,10 +4,18 @@ set -euo pipefail
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
+mode=full
+if [[ ${1:-} == --pihole-backup-notification ]]; then
+  mode=pihole-backup-notification
+  shift
+elif [[ -n "${PIHOLE_DEPLOY_BEFORE_SHA:-}" ]]; then
+  mode=$(cd "$SCRIPT_DIR" && python3 infrastructure/pihole-deployment-mode.py "$PIHOLE_DEPLOY_BEFORE_SHA")
+fi
+
 if [[ $# == 1 && $1 == --locked-collections ]]; then
   "${SCRIPT_DIR}"/setup-ansible.sh --python-only
   "${SCRIPT_DIR}"/.gitea/install-ansible-collections.sh
-else
+elif [[ "$mode" == full ]]; then
   "${SCRIPT_DIR}"/setup-ansible.sh
 fi
 
@@ -20,7 +28,12 @@ apply_checked_plan () (
   trap 'rm -rf -- "$plan_dir"' EXIT
   plan_file="$plan_dir/deployment.tfplan"
 
-  "$@" plan -input=false -out="$plan_file" >"$plan_dir/plan.log"
+  if ! "$@" plan -input=false -out="$plan_file" >"$plan_dir/plan.log"; then
+    if [[ "$1" == ./tofu-ns.sh ]]; then
+      echo "The Pi-hole $2 plan failed before provisioning. If GitHub rate-limited the release lookup, wait for the limit to reset before retrying." >&2
+    fi
+    return 1
+  fi
   tofu show -json "$plan_file" | python3 "${SCRIPT_DIR}/infrastructure/check-deployment-plan.py"
   tofu apply -input=false "$plan_file"
 )
@@ -45,6 +58,21 @@ test_dns () (
 )
 
 cd "${SCRIPT_DIR}/infrastructure/dns/pihole"
+if [[ "$mode" == pihole-backup-notification ]]; then
+  echo "Deploying only the Pi-hole backup notification credentials."
+  : "${DEPLOY_SSH_KEY_FILE:?Set DEPLOY_SSH_KEY_FILE to the Pi-hole deployment key.}"
+  pihole_blue_ip=$(./tofu-ns.sh blue output -raw pihole_ip | tail -n 1)
+  [[ "$pihole_blue_ip" =~ ^[0-9]+([.][0-9]+){3}$ ]] || {
+    echo "Pi-hole Blue has no valid deployed IP in state." >&2
+    exit 1
+  }
+  bash "${SCRIPT_DIR}"/infrastructure/ansible-provision.sh "$DEPLOY_SSH_KEY_FILE" \
+    -i "$pihole_blue_ip," -u root -e '{"install_backup_crontab":true}' \
+    --tags pihole-backup-notification "${SCRIPT_DIR}/services/pihole/main.yml"
+  test_dns "$pihole_blue_ip" "example.com"
+  exit
+fi
+
 apply_checked_plan ./tofu-ns.sh blue
 pihole_blue_ip=$(./tofu-ns.sh blue output -raw pihole_ip | tail -n 1)
 test_dns "$pihole_blue_ip" "api.github.com"

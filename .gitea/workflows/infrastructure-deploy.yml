@@ -10,6 +10,7 @@ name: DNS Infrastructure Deployment
       - "infrastructure/dns/**"
       - "infrastructure/modules/**"
       - "infrastructure/check-deployment-plan.py"
+      - "infrastructure/pihole-deployment-mode.py"
       - "infrastructure/ansible-provision.sh"
       - ".gitea/ssh_known_hosts"
       - ".gitea/deployment-key.sh"
@@ -102,6 +103,7 @@ jobs:
           source .gitea/deployment-key.sh
           ./pkgx-deploy.sh --locked-collections
         env:
+          PIHOLE_DEPLOY_BEFORE_SHA: ${{ github.event.before }}
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           PM_API_TOKEN_SECRET: ${{ secrets.PM_API_TOKEN_SECRET }}
           PM_API_TOKEN_ID: ${{ secrets.PM_API_TOKEN_ID }}

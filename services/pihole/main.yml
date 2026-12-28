@@ -37,31 +37,27 @@
           check /tmp and /etc/pihole/pihole-FTL.db.
         quiet: true
 
-    - name: Update apt cache
-      ansible.builtin.apt:
-        update_cache: true
-
-    - name: Install APT packages
-      ansible.builtin.apt:
-        pkg:
-          - curl
-          - python3-pip
-          - python3-boto3
-          - python3-packaging
-        state: present
-
     # Install/update pihole
     - name: Check if pihole is already installed
       ansible.builtin.stat:
         path: /usr/local/bin/pihole
       register: pihole_binary
+      tags: [pihole-backup-notification]
+
+    - name: Require an installed Pi-hole for credential changes
+      ansible.builtin.assert:
+        that: pihole_binary.stat.exists
+        fail_msg: Pi-hole must be installed before its backup notification credentials can be updated.
+        quiet: true
+      tags: [never, pihole-backup-notification]
 
     - name: Set the initial Pi-hole install decision
       ansible.builtin.set_fact:
         needs_install: "{{ not pihole_binary.stat.exists }}"
 
-    - name: Check the installed Pi-hole components for updates
-      when: pihole_binary.stat.exists and not ansible_check_mode
+    - name: Verify the installed Pi-hole component versions
+      when: pihole_binary.stat.exists
+      tags: [pihole-backup-notification]
       block:
         - name: Read the Pi-hole component version file
           ansible.builtin.slurp:
@@ -82,6 +78,9 @@
             fail_msg: Unable to determine the installed Core, Web and FTL versions from /etc/pihole/versions.
             quiet: true
 
+    - name: Verify stable Pi-hole releases before considering installation or upgrade
+      when: not ansible_check_mode
+      block:
         - name: Get the latest stable Pi-hole component releases
           ansible.builtin.uri:
             url: "https://api.github.com/repos/pi-hole/{{ item.value }}/releases/latest"
@@ -91,6 +90,21 @@
             label: "{{ item.value }}"
           register: pihole_latest_releases
 
+        - name: Require valid stable Pi-hole release metadata
+          ansible.builtin.assert:
+            that:
+              - item.json is defined
+              - item.json.tag_name is defined and item.json.tag_name is match(pihole_release_pattern)
+              - item.json.draft is sameas false
+              - item.json.prerelease is sameas false
+            fail_msg: "GitHub did not return valid stable release metadata for Pi-hole {{ item.item.value }}."
+            quiet: true
+          vars:
+            pihole_release_pattern: '^v[0-9]+\.[0-9]+(?:\.[0-9]+)?$'
+          loop: "{{ pihole_latest_releases.results }}"
+          loop_control:
+            label: "{{ item.item.value }}"
+
         - name: Check whether any Pi-hole component needs updating
           ansible.builtin.set_fact:
             needs_install: >-
@@ -99,6 +113,19 @@
           loop: "{{ pihole_latest_releases.results }}"
           loop_control:
             label: "{{ item.item.value }}"
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Install APT packages
+      ansible.builtin.apt:
+        pkg:
+          - curl
+          - python3-pip
+          - python3-boto3
+          - python3-packaging
+        state: present
 
     - name: Prepare private legacy settings for the Pi-hole installer
       when: needs_install
@@ -552,7 +579,27 @@
         group: root
         mode: "0755"
 
+    - name: Verify the deployed backup job before updating only its credentials
+      tags: [never, pihole-backup-notification]
+      block:
+        - name: Read the current root crontab
+          ansible.builtin.command: crontab -l
+          register: pihole_backup_crontab
+          check_mode: false
+          changed_when: false
+          no_log: true
+
+        - name: Require the existing Pi-hole backup notification job
+          ansible.builtin.assert:
+            that:
+              - install_backup_crontab | bool
+              - "'#Ansible: Backup pihole configuration' in pihole_backup_crontab.stdout_lines"
+              - "'curl -s --config ' ~ (pihole_backup_notification_path | quote) in pihole_backup_crontab.stdout"
+            fail_msg: Pi-hole Blue does not have the configured backup notification job.
+            quiet: true
+
     - name: Install the Pi-hole backup notification configuration
+      tags: [pihole-backup-notification]
       ansible.builtin.copy:
         dest: "{{ pihole_backup_notification_path }}"
         owner: root
