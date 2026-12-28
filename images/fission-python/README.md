@@ -48,9 +48,10 @@ The checksum manifest covers the recovered inputs.
 
 ## Build the urllib3 patch for the current GTi runtime
 
-Both GTi Fission environments use the runtime digest pinned in
-`runtime/Dockerfile.urllib3`. Build from that digest to preserve the current
-server source and other installed packages, including its Sentry version.
+The GTi Fission environments `edenbotanicals` and `python-minimal` run the
+patched image `localhost:32000/python-env@sha256:2002456035ac2f8903ff22d97ef026dc25410bfd19e07f5da3d1a84843099c42`.
+The patch builds from the previous runtime digest pinned in
+`runtime/Dockerfile.urllib3`. Keep that digest available for rollback.
 The shared lock pins the [urllib3 2.8.1 security release](https://urllib3.readthedocs.io/en/stable/changelog.html#id1).
 
 Run on GTi with access to the loopback registry.
