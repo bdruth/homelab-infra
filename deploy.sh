@@ -4,7 +4,12 @@ set -euo pipefail
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
-"${SCRIPT_DIR}"/setup-ansible.sh
+if [[ $# == 1 && $1 == --locked-collections ]]; then
+  "${SCRIPT_DIR}"/setup-ansible.sh --python-only
+  "${SCRIPT_DIR}"/.gitea/install-ansible-collections.sh
+else
+  "${SCRIPT_DIR}"/setup-ansible.sh
+fi
 
 tofu --version
 
