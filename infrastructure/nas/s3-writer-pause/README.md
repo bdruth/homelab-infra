@@ -203,6 +203,22 @@ inventory from that copy before writing the final delta to RustFS. Keep the
 independent offsite recovery evidence. This checkpoint belongs to the
 storage cutover procedure and does not participate in Task 14 or Task 19.
 
+### Reseed a bucket after source history expires
+
+If the incremental replay refuses a current key because none of its seeded
+versions remain on the source, use a clean replay for that bucket. Preserve the
+old seed and its version map as a read-only recovery copy.
+
+Prepare a separate working copy with only the other verified seed buckets.
+Refresh the affected bucket's inventory from the final isolated source
+checkpoint and replay every listed version and delete marker into a fresh
+bucket. Verify the new version map, payload hashes, headers, tags, and current
+object visibility. Compare the other seeded buckets before and after replay.
+Verify the expired source versions remain readable from the old seed.
+
+Keep the writer and ingress holds through verification. Use the fresh map for
+the reseeded bucket and keep the earlier map with the recovery copy.
+
 ## Restore writer state
 
 ```sh
