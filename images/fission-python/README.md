@@ -67,4 +67,33 @@ podman build --pull=never --platform linux/amd64 \
 Verify both built images and retain the known-good release archives before
 publishing any new image digest or changing either Fission environment.
 
+## Patch the dated GTi environments
+
+The `edenbotanicals-20261204` and `python-minimal-20261204` environments
+use a separate runtime base. The Fraterworks worker uses the latter.
+Use the dated recipe to retain its existing Sentry version and update urllib3.
+
+The verified patch image is
+`localhost:32000/python-env@sha256:9fa659ff02ac91135bb8d44fd96a23d217d2983df75c591d089a4505066e97c8`.
+The original dated runtime digest in the table above remains the rollback image.
+
+On GTi, prepare a private build context with the hashed wheel and
+`urllib3-requirements.txt` from the runtime directory.
+
+```sh
+runtime=images/fission-python/runtime
+recipe="$runtime/Dockerfile.urllib3-dated"
+base=$(awk 'NR == 1 {print $2}' "$recipe")
+build_dir=$(mktemp -d)
+cp "$runtime/urllib3-requirements.txt" "$build_dir/"
+python3 -m pip download --no-deps --require-hashes --only-binary=:all: \
+  -r "$build_dir/urllib3-requirements.txt" -d "$build_dir"
+podman pull --tls-verify=false "$base"
+podman build --pull=never --network none --platform linux/amd64 \
+  -f "$recipe" -t localhost/fission-python:dated-urllib3-2.8.1 "$build_dir"
+```
+
+Verify the regular handler and rollback using a temporary Fission environment.
+Then roll the dated environments one at a time while the scraper queue is idle.
+
 [Alpine 3.23 AMD64 package index](https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/)

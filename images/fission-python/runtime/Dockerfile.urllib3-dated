@@ -1,0 +1,7 @@
+FROM localhost:32000/python-env@sha256:9080765ce1c1792083a3f332c52a541289a7da2c480d50ef28dba2f727ad026f
+
+COPY urllib3-2.8.1-py3-none-any.whl urllib3-requirements.txt /tmp/fission-wheel/
+RUN python3 -m pip install --no-index --find-links=/tmp/fission-wheel --no-deps --require-hashes \
+        --only-binary=:all: --no-cache-dir -r /tmp/fission-wheel/urllib3-requirements.txt \
+    && python3 -m pip check \
+    && rm -r /tmp/fission-wheel
