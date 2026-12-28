@@ -1,0 +1,32 @@
+---
+name: S3 Writer Fence Checks
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/nas/s3-writer-pause/**"
+      - ".gitea/workflows/s3-writer-fence.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/nas/s3-writer-pause/**"
+      - ".gitea/workflows/s3-writer-fence.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  writer-fence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the writer fence
+        working-directory: infrastructure/nas/s3-writer-pause
+        run: python3 -m unittest -v test_fence

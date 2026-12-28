@@ -12,7 +12,9 @@ import tempfile
 import time
 import uuid
 
+AMAZON_SYNC = ("bruth", "amazon-to-monarch", "sync.yml")
 WORKFLOWS = (
+    AMAZON_SYNC,
     ("bruth", "award-flight-researcher", "poll.yml"),
     ("bruth", "award-flight-researcher", "watch.yml"),
     ("bruth", "homelab-infra", "infrastructure-deploy.yml"),
@@ -177,6 +179,8 @@ def pause(api, read_cron, journal, expected, workflows=WORKFLOWS, timeout=240, q
     snapshot = inspect(api, read_cron, workflows)
     need(snapshot["blue"]["enabled"], "expected managed Blue backup cron before pausing")
     need(snapshot["blue"]["sha256"] == expected["blue"]["sha256"], "Blue cron changed after preflight")
+    need(snapshot["workflows"].keys() == expected["workflows"].keys(),
+         "workflow scope changed after preflight; run plan again")
     keys = ("state", "contents_sha")
     metadata = {name: {key: details[key] for key in keys} for name, details in snapshot["workflows"].items()}
     need(all(metadata[name] == {key: expected["workflows"][name][key] for key in keys} for name in metadata),
@@ -226,7 +230,18 @@ def pause(api, read_cron, journal, expected, workflows=WORKFLOWS, timeout=240, q
         raise
 
 
+def verify_journal_workflows(record, workflows, *, allow_previous=False):
+    configured = {"/".join(workflow) for workflow in workflows}
+    recorded = set(record["workflow_before"])
+    previous = configured - {"/".join(AMAZON_SYNC)}
+    need(recorded == configured or (allow_previous and recorded == previous),
+         "writer checkpoint scope differs from the current workflow list")
+    need(set(record["changed_workflows"]) <= recorded,
+         "unexpected workflow in rollback checkpoint")
+
+
 def check_held(api, read_cron, record, workflows=WORKFLOWS):
+    verify_journal_workflows(record, workflows)
     need(record["phase"] == "drained", "no recorded drained writer pause")
     status = inspect(api, read_cron, workflows)
     need(status["blue"]["sha256"] == record["blue_after"] and not status["blue"]["enabled"]
@@ -254,12 +269,10 @@ def main():
             result = pause(tea, remote, options.journal, json.loads(options.expected_plan.read_bytes()))
         else:
             recorded = json.loads(options.journal.read_bytes())
-            configured = {"/".join(workflow) for workflow in WORKFLOWS}
-            need(set(recorded["workflow_before"]) == configured and set(recorded["changed_workflows"]) <= configured,
-                 "unexpected workflow in rollback checkpoint")
             if options.mode == "check-held":
                 result = check_held(tea, remote, recorded)
             else:
+                verify_journal_workflows(recorded, WORKFLOWS, allow_previous=True)
                 result = restore(tea, remote, options.journal, recorded)
     print(json.dumps({"transaction": result["transaction"], "phase": result["phase"]}))
 
