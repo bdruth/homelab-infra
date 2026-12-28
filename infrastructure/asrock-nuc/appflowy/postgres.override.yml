@@ -1,0 +1,4 @@
+---
+services:
+  postgres:
+    image: docker.io/pgvector/pgvector:0.8.7-pg16-bookworm@sha256:018b4a92e634c3a5715f613dd43497e3d8028ae051be7ba6fd127bcffb0e7957

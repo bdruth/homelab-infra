@@ -81,6 +81,25 @@ first cutover, stop Redis and copy its final `/data/dump.rdb` into the new
 that RDB and the original image for rollback. Redis carries AppFlowy delivery
 state, including consumer groups and their pending entries.
 
+## PostgreSQL minor update
+
+Merge the image from `postgres.override.yml` into the host's existing
+Compose override. Compare both rendered models to confirm that only the
+PostgreSQL image changes. Keep the current database volume and init bind.
+
+Before maintenance, verify a fresh PostgreSQL base backup including its WAL
+and consume a copy with the original image. Compare saved table and sequence
+data after starting the candidate and after restarting it. Check vector
+queries and the index types named in the PostgreSQL 16.16 release notes.
+
+Keep application writers fenced during the database change. First verify
+PostgreSQL 16.16 with the existing pgvector catalog and the composite type check
+enabled. The original image can reopen the same volume at this point. Once the
+candidate passes, apply `ALTER EXTENSION vector UPDATE TO '0.8.7'` while the
+writers are still fenced. Keep the verified pre-change recovery copy available
+through acceptance. Reopen the application, then verify AppFlowy health, sign-in
+routes, and the scheduled publication refresh.
+
 ## Storage cutover admission and drain
 
 Use this during an approved AppFlowy storage window. Fence the Asrock gateway
