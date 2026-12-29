@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n create.sh
-          pkgx pkgx@1 +opentofu.org@1.13.13 bash -ec '
+          pkgx pkgx@1 +opentofu.org@1.13.14 bash -ec '
             tofu fmt -check -diff
             tofu init -backend=false -input=false -lockfile=readonly
             tofu validate
