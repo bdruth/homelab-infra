@@ -38,6 +38,32 @@ restore. Keep the original MinIO stack and the sealed recovery copies for
 rollback. Verify the target on Synology before seeking production cutover
 approval.
 
+Create the disposable working copy in a private root-owned directory named
+`/volume1/@rustfs-native-rehearsal.XXXXXXXX`. Mount only its `data` directory
+at `/data`, use Docker network mode `none`, and bind RustFS to
+`127.0.0.1:9000` inside the container. Name the container
+`rustfs-rehearsal-XXXXXXXX` and label it `homelab.rustfs.rehearsal=true`.
+Use a root-owned mode 0600 `verification-auth.json` in the working copy with
+`access_key` and `secret_key` fields for the rehearsal account.
+
+After a clean candidate restart, run the complete readback inside the
+admitted quiet window. Use Python 3.13 on Synology and the verified Boto3 SDK
+path. Supply the full image ID from the verified archive and both sealed
+version maps that match the expected inventory.
+
+```sh
+PYTHONPATH="$sdk" /usr/local/bin/python3.13 -s rustfs_rehearsal.py \
+  --copy-root "$work" --image-id "$image_id" \
+  --mapping "$main_restore/version-map.jsonl" \
+  --mapping "$restic_restore/version-map.jsonl" \
+  --expected-inventory "$inventory" --seconds 3600
+```
+
+The verifier opens the running fixture's private network only and uses
+read-only S3 operations. It compares the complete listing before streaming
+and hashing all mapped payloads. Use the inventory from the verified restore
+receipt and keep the emitted summary with the restart and write-test evidence.
+
 ## Read-only preflight
 
 Run from this directory with the authorized Gitea login and root SSH access to
