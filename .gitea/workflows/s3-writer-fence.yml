@@ -35,3 +35,6 @@ jobs:
       - name: Test Hyper Backup job inventory
         working-directory: infrastructure/nas/docker-backup
         run: python3 -m unittest -v test_hyper_backup_inventory test_storage_readiness
+      - name: Test Gmail backup startup scheduling
+        working-directory: infrastructure/nas/docker-backup/gmail
+        run: python3 -m unittest -v test_hold
