@@ -1,0 +1,22 @@
+[Unit]
+Description=Receive iMac Pro Proxmox kernel crash messages
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/socat -u UDP4-RECV:6666,bind=192.168.7.91,range=192.168.7.229/32 STDOUT
+Restart=on-failure
+RestartSec=5s
+SuccessExitStatus=143
+LogNamespace=imac-pro-kernel
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=192.168.7.229/32
+
+[Install]
+WantedBy=multi-user.target
