@@ -57,3 +57,65 @@ archives and inspect them with a matching PostgreSQL major version. Recover
 cluster roles and both databases into an isolated PostgreSQL instance. Recover
 the Compose and n8n data files with their original ownership and encryption
 configuration. Keep the n8n scheduler disconnected during isolated recovery.
+
+## Upgrading GTi n8n to PostgreSQL 18
+
+GTi n8n uses PostgreSQL 16.16. The cutover candidate is the explicitly
+pinned PostgreSQL 18.7 image used in the restore rehearsal:
+
+```text
+docker.io/library/postgres:18.7-trixie@sha256:07315615d76e42127d2030b527f049d8a0af49e64f2b6fe6fcde26f9ce4bf786
+```
+
+The Dec 28, 2026 nightly generation restored both databases on 16.16 and
+18.7. Table row counts, ownership and grants to other roles matched. The
+existing owner gained PostgreSQL's newer `MAINTAIN` privilege on two Gmail
+triage tables. The n8n workflow, workflow history, credential and saved
+execution payload checksums matched. The deployed n8n image started in a
+disconnected test pod, denied unauthenticated workflow access and read all
+57 workflows and 16 credentials using the restored encryption configuration.
+The restored workflow triggers stayed disabled during the rehearsal.
+
+### Before the maintenance window
+
+- Prove the most recent scheduled off-host backup is complete. Verify all
+  archive hashes, the pinned candidate image and space for both data
+  directories on GTi. Confirm the backup timer and other GTi maintenance
+  leave enough time for the migration and rollback.
+- Rehearse the final Compose render and rollback with network authentication.
+  The test used loopback and a disposable restore administrator. The live
+  candidate must use the existing passwords, role membership and network
+  authentication. Remove temporary restore roles or privileges before
+  connecting the candidate to n8n.
+- Use a new bind directory owned by the candidate image's PostgreSQL user.
+  Mount it at `/var/lib/postgresql` and verify the restored data at
+  `/var/lib/postgresql/18/docker`. Preserve the existing PostgreSQL 16
+  directory and exact Compose and environment files.
+- Identify the n8n service, incoming webhooks and any writers to either
+  database. Arrange a short owner-supervised window with enough time to
+  return to PostgreSQL 16 before accepting new writes.
+
+### Cutover and rollback
+
+1. Drain workflows and pause new webhook ingress and other writers. Stop n8n
+   through the existing service controls. With the old database still
+   running, confirm writers have drained and take final dumps of both
+   databases and roles, plus the n8n file archive. Verify the final bundle
+   before proceeding.
+2. Restore the final bundle into the separate PostgreSQL 18 data directory.
+   Verify database roles, health, and application credentials from the
+   intended network. Compare the final workflow and saved execution coverage.
+   Keep the PostgreSQL 16 directory untouched.
+3. Point only the n8n stack at the accepted PostgreSQL 18 data. With incoming
+   work still paused, verify n8n readiness, sign-in and Gmail triage access.
+   Use the scheduled backup as the forward recovery check once the cutover
+   is accepted. Leave the existing backup schedule in place.
+4. If validation fails before new writes, stop the candidate and restore the
+   original Compose, environment and PostgreSQL 16 data directory. Verify
+   the same n8n health and access before reopening ingress. Once real writes
+   have landed on PostgreSQL 18, preserve that database and reconcile the new
+   writes before returning to PostgreSQL 16.
+
+Publish the live Compose change only when the tested data directory and
+migration window are ready. Merging a change under `services/nvidia-gpu/`
+can start the Services deployment.
