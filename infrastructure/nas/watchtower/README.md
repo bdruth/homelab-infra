@@ -1,6 +1,6 @@
 # Synology Watchtower
 
-The image in `watchtower.override.yml` pins Watchtower 1.26.0 for the Synology
+The image in `watchtower.override.yml` pins Watchtower 1.27.0 for the Synology
 Compose project at `/volume1/docker/compose/watchtower`.
 
 Copy just the image reference into the host's existing

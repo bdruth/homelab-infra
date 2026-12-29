@@ -1,4 +1,4 @@
 ---
 services:
   watchtower:
-    image: ghcr.io/nicholas-fedor/watchtower@sha256:d73802645e00afd97d38318b2405879a1f6b44824f415bc72ffa03c06c8b1d05
+    image: ghcr.io/nicholas-fedor/watchtower@sha256:e381b00fceebf9b52eeb32be37a1c4816b0bb0f728e203e5e4868842368ccef8
