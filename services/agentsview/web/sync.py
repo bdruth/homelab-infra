@@ -13,6 +13,7 @@ import urllib.request
 
 API = "http://127.0.0.1:8080/api/v1/"
 DATABASE = Path("/data/sessions.db")
+VECTORS = Path("/data/vectors.db")
 OPENWEBUI = Path("/sources/beelink-gti/claude/projects/-open-webui")
 TOKEN = Path("/etc/agentsview/token")
 STATE = Path("/var/lib/agentsview-web")
@@ -119,6 +120,64 @@ def check_index():
     return "index behind" if missing else "ok"
 
 
+def start_backstop():
+    with request("embeddings/status", "GET") as response:
+        if json.load(response)["running"]:
+            return False
+    try:
+        with request("embeddings/build", "POST", b'{"backstop":true}') as response:
+            if response.status != 202:
+                raise ValueError("unexpected build response")
+            return True
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        if exc.code == 409:  # A scheduled build won the race.
+            return False
+        raise
+
+
+def check_semantic(now):
+    # AgentsView 0.52 advances the vector mirror by conversation end time.
+    # Historical imports can land behind that watermark. Give the normal
+    # scheduler 15 minutes first. Require a searchable document stamped at
+    # its current revision in the active generation.
+    with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("ATTACH DATABASE ? AS vec", (VECTORS.as_uri() + "?mode=ro",))
+        missing, = db.execute("""
+            SELECT count(*) FROM sessions s
+            WHERE (s.agent IN ('chatgpt', 'claude-ai', 'cowork') OR s.project = 'open_webui')
+              AND s.deleted_at IS NULL AND s.is_automated = 0 AND s.user_message_count > 0
+              AND unixepoch(s.created_at) <= ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM vec.vector_messages doc
+                  JOIN vec.message_vectors_stamps stamp
+                    ON stamp.doc_key = doc.doc_key AND stamp.revision = doc.content_hash
+                  JOIN vec.message_vectors_generations generation
+                    ON generation.ordinal = stamp.ordinal AND generation.state = 'active'
+                  JOIN vec.message_vectors_chunks chunk
+                    ON chunk.ordinal = stamp.ordinal AND chunk.doc_key = doc.doc_key
+                  WHERE doc.session_id = s.id
+              )
+        """, (now - 900,)).fetchone()
+
+    # A backstop scans the entire archive. Coalesce late batches, avoid
+    # overlapping a running build, and alert if the gap survives a scan.
+    path = STATE / "semantic-gap.json"
+    state = json.loads(path.read_text()) if path.exists() else {}
+    if not missing and not state.get("missing"):
+        return "ok"
+    first = state.get("first_seen", now) if state.get("missing") else now
+    last = state.get("last_request")
+    if missing:
+        print("sessions awaiting semantic indexing:", missing, flush=True)
+        if (last is None or now - last >= 6 * 3600) and start_backstop():
+            last = now
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(missing=missing, first_seen=first, last_request=last)) + "\n")
+    tmp.replace(path)
+    return "semantic index behind" if missing and now - first >= 3600 else "ok"
+
+
 def notify(message):
     creds = json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"]) / "push").read_text())
     data = urllib.parse.urlencode(dict(**creds, title="AgentsView", message=message)).encode()
@@ -141,7 +200,7 @@ def record(provider, status, now):
     print(provider, status, flush=True)
     if send:
         try:
-            location = "CT104" if provider == "index" else "VM 115"
+            location = "CT104" if provider in ("index", "semantic") else "VM 115"
             notify(provider + (": recovered" if good else f": {status} ({location})"))
             alerted = not good
         except (OSError, ValueError):
@@ -153,10 +212,12 @@ def record(provider, status, now):
 
 
 def main():
-    for provider in ("cowork", "index", "claude-ai", "chatgpt"):
+    for provider in ("cowork", "index", "claude-ai", "chatgpt", "semantic"):
         try:
             if provider == "index":
                 status = check_index()
+            elif provider == "semantic":
+                status = check_semantic(int(time.time()))
             elif provider == "cowork":
                 status = cowork()
             else:

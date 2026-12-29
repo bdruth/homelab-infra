@@ -33,6 +33,15 @@ to the Proxmox console or host gives access to these browser sessions.
   read-only index. Each run requests up to 20 individual retries via the
   daemon for missed arrivals. Files have a 15-minute grace period.
   Trash is respected. Removing a provider chat does not purge the archive.
+- AgentsView 0.52 advances semantic indexing by conversation end time. An
+  older import can wait for the daily reconciliation even when Full text
+  finds it immediately. Each timer pass checks all four sources for chats
+  imported at least 15 minutes ago with no entry in the vector mirror. It
+  skips trash, automated sessions and chats with no user turns. If any are
+  missing and the daemon is idle, the controller requests an embeddings
+  backstop. This scans the archive and reuses unchanged embeddings.
+  Requests are limited to one per six hours. The daily scan still handles
+  edits to older chats that already have mirror entries.
 - These collectors read private web interfaces. A provider change or
   sign-in challenge can interrupt capture. The provider terms restrict
   automation. The timers use normal Chrome sessions without exporting cookies.
@@ -80,6 +89,10 @@ systemctl start --no-block agentsview-web.service
 A successful systemd exit means the controller ran. Check each provider's
 last_success. Failures on two consecutive passes alert via Pushover, with
 two hours of grace for initial setup. The next success sends a recovery.
+For a semantic gap, `semantic-gap.json` records the count, first detection
+and last accepted request in Unix seconds. A gap that persists for an hour
+counts as a failure. A chat needs a vector for a current document in the
+active search index. Verify the result with Semantic search after the build.
 A Cowork list cap alone is logged. Pushover delivery needs CT104 running.
 The Chrome VM can take around a minute to boot and SSH session startup
 can take another 25 seconds on the guest. A disconnected relay should
