@@ -1,0 +1,22 @@
+[Unit]
+Description=Pull a verified AppFlowy database and object checkpoint
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
+OnFailure=homelab-appflowy-backup-notify.service
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=15min
+ExecStartPre=/bin/sh -ec 'for unit in proxmox-ct113-backup gti-n8n-backup graylog-offhost-backup; do if systemctl is-active --quiet "$$unit.service"; then exit 1; fi; done'
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/homelab-appflowy-backup/receive.py \
+    --mount /mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f \
+    --mount-uuid f39ac8b4-7319-42ec-b12e-dd3d4d98a85f \
+    --store /mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f/appflowy-backups \
+    --approved-missing-file /etc/homelab-appflowy-backup/approved-missing.sha256 \
+    --ssh-config /etc/homelab-appflowy-backup/ssh_config \
+    --source appflowy-backup-source

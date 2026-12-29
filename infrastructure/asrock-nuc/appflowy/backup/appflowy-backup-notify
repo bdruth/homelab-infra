@@ -1,0 +1,16 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use PVE::Notify;
+
+my $data = PVE::Notify::common_template_data();
+$data->{'status-text'} = 'AppFlowy off-host backup failed';
+$data->{error} = 'The nightly job could not publish a verified database and object checkpoint.';
+$data->{'guest-table'} = { schema => { columns => [] }, data => [] };
+$data->{'total-time'} = 0;
+$data->{'total-size'} = 0;
+$data->{logs} = 'See journalctl -u homelab-appflowy-backup.service on proxmox-main.';
+PVE::Notify::error(
+    'vzdump', $data,
+    { type => 'homelab-backup-mirror', hostname => $data->{hostname} },
+);

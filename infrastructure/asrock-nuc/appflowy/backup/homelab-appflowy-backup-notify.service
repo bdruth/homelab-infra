@@ -1,0 +1,7 @@
+[Unit]
+Description=Report AppFlowy backup failure via Proxmox notifications
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/libexec/homelab-appflowy-backup/appflowy-backup-notify
