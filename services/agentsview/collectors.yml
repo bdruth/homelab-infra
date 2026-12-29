@@ -1,0 +1,13 @@
+---
+# Run with both services/inventory.yml and services/agentsview/collectors.hosts.yml.
+- name: Provision the browser and generate the guest-local SSH identities
+  ansible.builtin.import_playbook: browser/playbook.yml
+  tags: [browser]
+
+- name: Authorize the browser identities on CT104 and configure imports
+  ansible.builtin.import_playbook: web/deploy.yml
+  tags: [web]
+
+- name: Collect the owner's Open WebUI chats on GTi
+  ansible.builtin.import_playbook: openwebui/deploy.yml
+  tags: [openwebui]

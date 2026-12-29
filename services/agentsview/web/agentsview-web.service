@@ -1,0 +1,19 @@
+[Unit]
+Description=Sync personal ChatGPT, Claude and Cowork history
+After=agentsview-pilot.service network-online.target
+RequiresMountsFor=/data
+
+[Service]
+Type=oneshot
+User=agentsview
+SupplementaryGroups=avweb
+UMask=0077
+LoadCredential=push:/etc/agentsview/web-push
+ExecStart=/usr/local/lib/agentsview-web/sync.py
+TimeoutStartSec=24h
+ProtectSystem=strict
+ReadWritePaths=/data/.config/Claude /var/lib/agentsview-web
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes

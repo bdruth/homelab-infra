@@ -1,0 +1,14 @@
+#!/bin/sh
+# LightDM starts the dedicated non-root session. Use the VM console to sign in.
+umask 077
+xset s off -dpms || true
+xrandr --output Virtual-1 --mode 1280x800 2>/dev/null || true
+openbox &
+while :; do
+    /opt/chrome-linux64/chrome --no-first-run --no-default-browser-check \
+        --disable-session-crashed-bubble --start-maximized \
+        --user-data-dir=/home/browser/.config/google-chrome \
+        --load-extension=/home/browser/.agentsview/chrome/extension,/opt/agentsview-cowork/extension \
+        https://chatgpt.com/ https://claude.ai/
+    sleep 10
+done

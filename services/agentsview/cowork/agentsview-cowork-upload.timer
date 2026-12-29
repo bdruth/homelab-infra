@@ -1,0 +1,10 @@
+[Unit]
+Description=Send Cowork updates to CT104 every five minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

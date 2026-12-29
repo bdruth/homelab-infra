@@ -1,0 +1,11 @@
+[Unit]
+Description=Private socket for the AgentsView Chrome SSH relay
+
+[Socket]
+ListenStream=/run/agentsview-browser.sock
+SocketUser=avchrome
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
