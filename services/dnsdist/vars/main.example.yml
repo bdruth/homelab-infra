@@ -14,3 +14,11 @@ tailscale_authkey: "tskey-auth-XXXXX-YYYYY"
 # Add public ranges (e.g. an ISP-assigned IPv6 /64) here.
 dnsdist_acls:
   - "2001:0db8:85a3::/64"
+
+# Include local search domains, private reverse zones and conditional suffixes.
+dnsdist_private_suffixes:
+  - home.arpa.
+  - internal.
+  - local.
+  - in-addr.arpa.
+  - ip6.arpa.

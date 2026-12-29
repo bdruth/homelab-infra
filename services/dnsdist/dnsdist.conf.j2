@@ -12,17 +12,66 @@
 -- read it as an index into the full array -- selecting a down backend
 -- precisely when the fallback tier was needed.
 setServerPolicy(orderedWrandUntag)
-{# Probe Pi-hole over TCP so a stopped backend is removed before more client
-   queries are assigned to it. #}
+-- Test the public and local paths independently on each Pi-hole.
+local publicCheckName = "a.root-servers.net."
+local publicCheckAddress = "198.41.0.4"
+
+local function validPublicCheck(response)
+    if response.rcode ~= DNSRCode.NOERROR then
+        return false
+    end
+    local packet = response:getContent()
+    local overlay = newDNSPacketOverlay(packet)
+    if overlay.qtype ~= DNSQType.A or overlay.qname:toString() ~= publicCheckName
+            or overlay:getRecordsCountInSection(1) ~= 1 then
+        return false
+    end
+    local answer = parseARecord(packet, overlay:getRecord(0))
+    return answer ~= nil and answer:toString() == publicCheckAddress
+end
+
 {% for addr in dns_ip_addrs %}
-newServer({address="{{ addr }}", name="dns{{ loop.index }}", order=1, mustResolve=true, tcpRecvTimeout=10, tcpSendTimeout=10, retries=5, useClientSubnet=true, healthCheckMode="auto", checkInterval=2, checkTCP=true})
+newServer({
+    address={{ addr | to_json }}, name="dns{{ loop.index }}", order=1,
+    checkName="pi.hole.", checkType="A", mustResolve=true, checkTCP=true,
+    tcpRecvTimeout=10, tcpSendTimeout=10, retries=5, useClientSubnet=true,
+    healthCheckMode="auto", checkInterval=2
+})
+local publicBackend{{ loop.index }} = newServer({
+    address={{ addr | to_json }}, name="dns{{ loop.index }}-public", order=1, pool="public",
+    checkName=publicCheckName, checkType="A", mustResolve=true, checkTCP=true,
+    tcpRecvTimeout=10, tcpSendTimeout=10, retries=5, useClientSubnet=true,
+    healthCheckMode="auto", checkInterval=2
+})
+publicBackend{{ loop.index }}:setHealthCheckResponseValidator(validPublicCheck)
 {% endfor %}
 {% for server in static_dns_ip_addrs %}
-newServer({address="{{ server.address }}", name="{{ server.name }}", order={{ server.order }}, useClientSubnet={{ 'true' if server.use_client_subnet | default(false) else 'false' }}, healthCheckMode="lazy", lazyHealthCheckMode='TimeoutOnly'{% if server.tls | default(false) %}, tls="openssl", subjectName="{{ server.subject_name }}", validateCertificates=true{% endif %}})
+newServer({
+    address={{ server.address | to_json }}, name={{ server.name | to_json }},
+    order={{ server.order }}, pool="public",
+    useClientSubnet={{ 'true' if server.use_client_subnet | default(false) else 'false' }},
+    healthCheckMode="lazy", lazyHealthCheckMode="TimeoutOnly"{% if server.tls | default(false) %},
+    tls="openssl", subjectName={{ server.subject_name | to_json }}, validateCertificates=true{% endif %}
+})
 {% endfor %}
 
-pc = newPacketCache(10000, {maxTTL=3600, minTTL=0, temporaryFailureTTL=15, staleTTL=900, dontAge=false})
-getPool(""):setCache(pc)
+-- Private names and their cache stay in the default pool, which contains only Pi-hole.
+local privateName = OrRule({
+    QNameLabelsCountRule(2, 127),
+    QNameSuffixRule({
+{% for suffix in dnsdist_private_suffixes %}
+        {{ suffix | to_json }},
+{% endfor %}
+    }, true)
+})
+addAction(NotRule(privateName), PoolAction("public"))
+addAction(NotRule(PoolAvailableRule("")), RCodeAction(DNSRCode.SERVFAIL))
+
+for _, pool in ipairs({"", "public"}) do
+    getPool(pool):setCache(newPacketCache(10000, {
+        maxTTL=3600, minTTL=0, temporaryFailureTTL=15, staleTTL=900, dontAge=false
+    }))
+end
 
 setECSSourcePrefixV4(32)
 setECSSourcePrefixV6(128)
