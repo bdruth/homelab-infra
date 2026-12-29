@@ -1,0 +1,13 @@
+[Unit]
+Description=Send Proxmox kernel messages to the older iMac
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/sbin/modprobe --first-time netconsole netconsole=6665@192.168.7.229/vmbr0,6666@192.168.7.91/00:0c:29:f5:a9:9c
+ExecStop=/sbin/modprobe -r netconsole
+
+[Install]
+WantedBy=multi-user.target
