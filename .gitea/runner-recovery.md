@@ -39,9 +39,13 @@ reporting timeout. The underlying cause of the missing reports remains unknown.
 
 ## Recover an idle runner
 
-Check the job steps, GTi reachability, and the runner's live processes before
-intervening. When a build or deployment has finished but its CI record is stale,
-verify the actual outcome before cancelling the record or rerunning that workflow.
+Check the job steps, GTi reachability, and the runner's live processes. If the
+runner is online and can reach Gitea, let the original run reach a terminal state.
+Verify completed work from the deployed service or the job's expected artifacts.
+When the work already succeeded, keep the original run record and verify result
+reporting on the next ordinary run. Use the smoke test below if a result is
+needed sooner. Before replaying any job, confirm which steps and side effects
+already occurred.
 
 On GTi, inspect the existing container and check for job containers:
 
