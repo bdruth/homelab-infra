@@ -31,6 +31,21 @@ class VolumeSample(NamedTuple):
     read_sectors: int
     written_sectors: int
     busy_ms: int
+    backing_busy_ms: tuple[tuple[str, int], ...] = ()
+
+
+def backing_counters(device):
+    seen = {device.resolve(strict=True)}
+    pending = list(device.glob("slaves/*"))
+    counters = {}
+    while pending:
+        backing = pending.pop().resolve(strict=True)
+        if backing in seen:
+            continue
+        seen.add(backing)
+        counters[backing.name] = int((backing / "stat").read_text().split()[9])
+        pending.extend(backing.glob("slaves/*"))
+    return tuple(sorted(counters.items()))
 
 
 def volume_sample():
@@ -45,10 +60,11 @@ def volume_sample():
     if not stat.S_ISBLK(source.st_mode):
         raise RuntimeError("Volume1 source is not a block device")
     device = source.st_rdev
-    metrics = Path(f"/sys/dev/block/{os.major(device)}:{os.minor(device)}/stat")
-    counters = metrics.read_text().split()
+    block = Path(f"/sys/dev/block/{os.major(device)}:{os.minor(device)}")
+    counters = (block / "stat").read_text().split()
+    backing = backing_counters(block)
     return VolumeSample(BOOT_ID.read_text().strip(), device, time.monotonic(),
-                        int(counters[2]), int(counters[6]), int(counters[9]))
+                        int(counters[2]), int(counters[6]), int(counters[9]), backing)
 
 
 def local_backup_workers():
@@ -79,10 +95,15 @@ def interval(before, after):
     reads = after.read_sectors - before.read_sectors
     writes = after.written_sectors - before.written_sectors
     busy = after.busy_ms - before.busy_ms
-    if elapsed <= 0 or min(reads, writes, busy) < 0:
+    old_backing, new_backing = dict(before.backing_busy_ms), dict(after.backing_busy_ms)
+    if old_backing.keys() != new_backing.keys():
+        raise RuntimeError("Volume1 backing devices changed while observing")
+    backing_busy = {name: value - old_backing[name] for name, value in new_backing.items()}
+    if elapsed <= 0 or min(reads, writes, busy, *backing_busy.values()) < 0:
         raise RuntimeError("Volume1 interval or counters reset while observing")
     return {"seconds": round(elapsed, 3), "read_bytes": reads * 512, "written_bytes": writes * 512,
-            "busy_percent": busy / (10 * elapsed)}
+            "busy_percent": busy / (10 * elapsed),
+            "backing_busy_percent": {name: value / (10 * elapsed) for name, value in backing_busy.items()}}
 
 
 def observe(count, seconds, max_busy):
@@ -108,8 +129,11 @@ def observe(count, seconds, max_busy):
         reasons.append("hyper_backup_active_or_unknown")
     if any(any(item["local_backup_workers"].values()) for item in observations):
         reasons.append("local_backup_workers_present")
-    if max_busy is not None and any(sample["busy_percent"] > max_busy for sample in intervals):
-        reasons.append("volume_busy_above_limit")
+    if max_busy is not None:
+        if any(sample["busy_percent"] > max_busy for sample in intervals):
+            reasons.append("volume_busy_above_limit")
+        if any(busy > max_busy for sample in intervals for busy in sample["backing_busy_percent"].values()):
+            reasons.append("backing_device_busy_above_limit")
     state = "busy" if reasons else "quiet" if max_busy is not None else "observed"
     return {"state": state, "reasons": reasons, "max_busy_percent": max_busy,
             "observations": observations, "intervals": intervals}

@@ -31,8 +31,39 @@ class StorageReadinessTest(unittest.TestCase):
         report = self.sample()
         self.assertEqual(report["state"], "quiet")
         self.assertEqual(report["intervals"], [{"seconds": 12, "read_bytes": 1024,
-                                                "written_bytes": 2560, "busy_percent": 10}])
+                                                "written_bytes": 2560, "busy_percent": 10,
+                                                "backing_busy_percent": {}}])
         self.assertEqual(self.sample(threshold=None)["state"], "observed")
+
+    def test_quiet_volume_with_busy_backing_device_blocks(self):
+        before = QUIET_COUNTERS[0]._replace(backing_busy_ms=(("dm-3", 100), ("md5", 200)))
+        after = QUIET_COUNTERS[1]._replace(backing_busy_ms=(("dm-3", 9580), ("md5", 1400)))
+        report = self.sample(counters=(before, after))
+        self.assertEqual(report["intervals"][0]["busy_percent"], 10)
+        self.assertEqual(report["intervals"][0]["backing_busy_percent"], {"dm-3": 79, "md5": 10})
+        self.assertEqual(report["state"], "busy")
+        self.assertEqual(report["reasons"], ["backing_device_busy_above_limit"])
+        report = self.sample(counters=(before, after), threshold=None)
+        self.assertEqual(report["state"], "observed")
+
+    def test_backing_counter_walks_all_layers_and_deduplicates_devices(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, busy in (("dm-4", 100), ("dm-1", 200), ("dm-3", 300), ("md5", 400)):
+                device = root / name
+                (device / "slaves").mkdir(parents=True)
+                (device / "stat").write_text(f"0 0 0 0 0 0 0 0 0 {busy} 0\n")
+            for parent, children in (("dm-4", ("dm-1", "dm-3")), ("dm-1", ("md5",)), ("dm-3", ("md5",))):
+                for child in children:
+                    (root / parent / "slaves" / child).symlink_to(root / child, target_is_directory=True)
+            self.assertEqual(storage.backing_counters(root / "dm-4"), (("dm-1", 200), ("dm-3", 300), ("md5", 400)))
+            self.assertEqual(storage.backing_counters(root / "md5"), ())
+
+    def test_backing_device_changes_and_resets_fail_closed(self):
+        before = QUIET_COUNTERS[0]._replace(backing_busy_ms=(("dm-3", 100),))
+        for changed in ((), (("dm-2", 110),), (("dm-3", 99),)):
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                self.sample(counters=(before, QUIET_COUNTERS[1]._replace(backing_busy_ms=changed)))
 
     def test_pruning_blocks_even_with_no_matching_workers(self):
         report = self.sample(activity={"idle": False, "workers": {}, "nonterminal": {"task_18": "version_deleting"}})
