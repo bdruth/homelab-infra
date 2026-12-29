@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+umask 077
+
+test "${SSH_ORIGINAL_COMMAND:-}" = appflowy-checkpoint
+if systemctl is-active --quiet homelab-graylog-backup.service; then
+    printf '%s\n' 'AppFlowy backup deferred while Asrock is taking its Graylog backup.' >&2
+    exit 1
+fi
+
+exec flock -n /run/lock/homelab-appflowy-backup-source.lock \
+    nice -n 10 ionice -c 2 -n 7 /usr/bin/python3 -I \
+    /usr/local/libexec/homelab-appflowy-backup/capture.py /var/backups/appflowy-backup-work \
+    --approved-missing-file /etc/homelab-appflowy-backup/approved-missing.sha256
