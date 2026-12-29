@@ -73,6 +73,13 @@ publication state should return 503, and the two status routes should remain
 internal. Verify `/api/health` and that other API paths still reach AppFlowy
 Cloud unchanged.
 
+## Gateway image
+
+Merge `nginx.override.yml` into the existing host Compose override to restore
+the AppFlowy gateway image. Compare the rendered `nginx` service with the
+running gateway configuration. After recreating the gateway during recovery,
+run `nginx -t` and verify AppFlowy health and the public publication route.
+
 ## Redis persistence
 
 Merge `redis.override.yml` into the existing host Compose override. For the
