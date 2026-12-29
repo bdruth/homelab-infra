@@ -1,0 +1,98 @@
+---
+# From the repo root:
+# ansible-playbook -i services/inventory.yml services/agentsview/openwebui/deploy.yml
+- name: Collect one personal Open WebUI account on the GTi
+  hosts: beelink-gti
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../vars/main.yml
+  vars:
+    # Stable Open WebUI account identifier. Never infer the owner by role.
+    openwebui_owner_id: bdda216e-b1ad-4507-aae3-8dae1e7271cf
+  tasks:
+    - name: Check required paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+      loop:
+        - /opt/open-webui/data/webui.db
+        - /home/bruth/.ssh/agentsview_upload
+        - /home/bruth/.ssh/agentsview_known_hosts
+        - /etc/open-webui/watchdog.env
+        - /usr/bin/rsync
+      register: dependency
+      failed_when: not dependency.stat.isreg | default(false)
+
+    - name: Install the Open WebUI transcript collector
+      ansible.builtin.copy:
+        src: collect.py
+        dest: /usr/local/bin/agentsview-openwebui
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check conversion without writing any transcripts
+      become: false
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/agentsview-openwebui
+          - --owner
+          - "{{ openwebui_owner_id }}"
+      changed_when: false
+
+    - name: Install the collection service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/agentsview-openwebui.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Publish personal Open WebUI conversations to the AgentsView NAS
+          After=network-online.target open-webui.service
+          Wants=network-online.target
+          RequiresMountsFor=/opt/open-webui/data
+
+          [Service]
+          Type=oneshot
+          User=bruth
+          Group=bruth
+          UMask=0077
+          Nice=10
+          TimeoutStartSec=10min
+          StateDirectory=agentsview-openwebui
+          StateDirectoryMode=0700
+          LoadCredential=watchdog.env:/etc/open-webui/watchdog.env
+          NoNewPrivileges=yes
+          PrivateTmp=yes
+          ProtectHome=read-only
+          ProtectSystem=strict
+          ExecStart=/usr/local/bin/agentsview-openwebui --owner {{ openwebui_owner_id }} --publish {{ agentsview_nas_user }}@{{ agentsview_nas_address }}
+
+    - name: Install the five-minute collection timer
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/agentsview-openwebui.timer
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Collect Open WebUI chats every five minutes
+
+          [Timer]
+          OnBootSec=2min
+          OnUnitInactiveSec=5min
+          AccuracySec=10s
+
+          [Install]
+          WantedBy=timers.target
+      register: collector_timer
+
+    - name: Enable the collection timer
+      when: not ansible_check_mode or not collector_timer.changed
+      ansible.builtin.systemd_service:
+        name: agentsview-openwebui.timer
+        daemon_reload: true
+        enabled: true
+        state: started

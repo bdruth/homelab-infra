@@ -1,0 +1,17 @@
+[Unit]
+Description=Send Cowork transcripts and health to AgentsView
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=browser
+Group=browser
+WorkingDirectory=/var/lib/agentsview-cowork
+ExecStart=/opt/agentsview-cowork/upload.sh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+TimeoutStartSec=10min

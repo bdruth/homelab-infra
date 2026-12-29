@@ -101,8 +101,20 @@ class ServicesDeploymentTest(unittest.TestCase):
         for playbook in playbooks:
             with self.subTest(playbook=playbook):
                 self.git("checkout", "-q", "--detach", before)
-                after = self.commit(str(Path(playbook).with_name("README.md")))
+                after = self.commit(str(Path(playbook).parent / "tasks/main.yml"))
                 self.assertEqual(self.classify(before, after)[0], f"playbook={playbook}\n")
+
+    def test_agentsview_collectors_do_not_select_the_nas_role(self):
+        before = self.fixture("services/gitea/test-playbook.yml")
+        after = self.commit(
+            "services/agentsview/README.md", "services/agentsview/collectors.yml",
+            "services/agentsview/collectors.hosts.yml", "services/agentsview/browser/desktop",
+            "services/agentsview/cowork/extension/collector.js", "services/agentsview/web/sync.py",
+            "services/agentsview/openwebui/deploy.yml", "infrastructure/agentsview-browser/main.tf",
+        )
+        self.assertEqual(self.classify(before, after)[0], "")
+        after = self.commit("services/gitea/tasks/main.yml")
+        self.assertEqual(self.classify(before, after)[0], "playbook=services/gitea/test-playbook.yml\n")
 
     def test_role_variable_examples_do_not_deploy(self):
         before = self.fixture()

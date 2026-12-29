@@ -1,0 +1,104 @@
+---
+- name: Create Cowork collector directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /opt/agentsview-cowork/extension, owner: root, mode: "0755"}
+    - {path: /var/lib/agentsview-cowork, owner: browser, mode: "0700"}
+    - {path: /var/lib/agentsview-cowork/sessions, owner: browser, mode: "0700"}
+    - {path: /home/browser/.config, owner: browser, mode: "0700"}
+    - {path: /home/browser/.config/google-chrome, owner: browser, mode: "0700"}
+    - {path: /home/browser/.config/google-chrome-for-testing, owner: browser, mode: "0700"}
+    - {path: /home/browser/.config/google-chrome/NativeMessagingHosts, owner: browser, mode: "0700"}
+    - {path: /home/browser/.config/google-chrome-for-testing/NativeMessagingHosts, owner: browser, mode: "0700"}
+
+- name: Generate an independent upload identity for Cowork
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - browser
+      - --
+      - ssh-keygen
+      - -q
+      - -t
+      - ed25519
+      - -N
+      - ""
+      - -C
+      - agentsview-cowork
+      - -f
+      - /var/lib/agentsview-cowork/id_ed25519
+    creates: /var/lib/agentsview-cowork/id_ed25519
+
+- name: Install the Cowork receiver and extension
+  ansible.builtin.copy:
+    src: "../cowork/{{ item }}"
+    dest: "/opt/agentsview-cowork/{{ item }}"
+    owner: root
+    group: root
+    mode: "{{ '0755' if item == 'receiver.py' else '0644' }}"
+  loop:
+    - receiver.py
+    - extension/manifest.json
+    - extension/worker.mjs
+    - extension/collector.mjs
+
+- name: Allow the Cowork extension to launch its receiver
+  ansible.builtin.copy:
+    content: |
+      {
+        "name": "name.cusack_ruth.cowork",
+        "description": "Write personal Cowork messages to the AgentsView upload directory",
+        "path": "/opt/agentsview-cowork/receiver.py",
+        "type": "stdio",
+        "allowed_origins": ["chrome-extension://gbfoiodnjfncmenomapoahimagbhjkbj/"]
+      }
+    dest: "/home/browser/.config/{{ item }}/NativeMessagingHosts/name.cusack_ruth.cowork.json"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [google-chrome, google-chrome-for-testing]
+
+- name: Install Cowork upload dependencies
+  ansible.builtin.apt:
+    name: [rsync, openssh-client]
+    state: present
+    lock_timeout: 180
+
+- name: Pin the CT104 host key
+  ansible.builtin.copy:
+    src: ../web/known_hosts
+    dest: /opt/agentsview-cowork/known_hosts
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the Cowork upload script
+  ansible.builtin.copy:
+    src: ../cowork/upload.sh
+    dest: /opt/agentsview-cowork/upload.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install Cowork upload units
+  ansible.builtin.copy:
+    src: "../cowork/agentsview-cowork-upload.{{ item }}"
+    dest: "/etc/systemd/system/agentsview-cowork-upload.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  register: cowork_upload_units
+
+- name: Enable the Cowork uploader
+  ansible.builtin.systemd_service:
+    name: agentsview-cowork-upload.timer
+    daemon_reload: "{{ cowork_upload_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if cowork_upload_units.changed else 'started' }}"

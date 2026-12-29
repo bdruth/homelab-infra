@@ -1,0 +1,107 @@
+---
+name: AgentsView collector checks
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/agentsview/browser/**"
+      - "services/agentsview/cowork/**"
+      - "services/agentsview/openwebui/**"
+      - "services/agentsview/web/**"
+      - "services/agentsview/collectors*.yml"
+      - "infrastructure/agentsview-browser/**"
+      - ".gitea/workflows/agentsview-collectors.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/agentsview/browser/**"
+      - "services/agentsview/cowork/**"
+      - "services/agentsview/openwebui/**"
+      - "services/agentsview/web/**"
+      - "services/agentsview/collectors*.yml"
+      - "infrastructure/agentsview-browser/**"
+      - ".gitea/workflows/agentsview-collectors.yml"
+
+permissions:
+  contents: read
+
+# VM 115 authorizes the operator's key. CI never unlocks inventory or applies changes.
+jobs:
+  collectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install test tools
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends python3-venv rsync
+          python3 -m venv /tmp/collector-tests
+          /tmp/collector-tests/bin/pip install ansible-core==2.19.15 ansible-lint==26.11.1
+          echo /tmp/collector-tests/bin >> "$GITHUB_PATH"
+
+      - name: Test synthetic imports with the pinned browser release
+        working-directory: services/agentsview
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          read -r version checksum < <(python3 - <<'PY'
+          import yaml
+          with open("browser/playbook.yml") as playbook:
+              pin = yaml.safe_load(playbook)[0]["vars"]
+          print(pin["av_extension_version"], pin["av_extension_sha256"])
+          PY
+          )
+          curl -fsSL --retry 3 -o "$scratch/release.tar.gz" \
+            "https://github.com/kenn-io/agentsview/releases/download/v${version}/agentsview_${version}_linux_amd64.tar.gz"
+          echo "$checksum  $scratch/release.tar.gz" | sha256sum --check
+          tar -xzf "$scratch/release.tar.gz" -C "$scratch" agentsview
+          export TEST_AGENTSVIEW="$scratch/agentsview" AGENTSVIEW_TEST_BINARY="$scratch/agentsview"
+          for collector in web cowork openwebui; do
+            python3 -B -m unittest discover -v -s "$collector"
+          done
+          node --test cowork/test_collector.mjs
+          for script in browser/desktop browser/relay cowork/upload.sh; do sh -n "$script"; done
+
+      - name: Check playbooks with an empty fixture for encrypted variables
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          cp -f .ansible-lint.yml ansible.cfg "$scratch/"
+          cp -Rf services/agentsview/{collectors*.yml,browser,cowork,web,openwebui} "$scratch/"
+          cd "$scratch"
+          mkdir vars
+          echo '{}' > vars/main.yml
+          ansible-playbook -i beelink-gti, -i collectors.hosts.yml --syntax-check collectors.yml
+          ansible-playbook -i collectors.hosts.yml --syntax-check cowork/playbook.yml
+          ansible-lint --offline collectors.yml collectors.hosts.yml browser/playbook.yml \
+            cowork/playbook.yml cowork/tasks.yml web/deploy.yml openwebui/deploy.yml
+
+      - name: Set up pkgx
+        uses: pkgxdev/setup@4d4ae97af87ccb39ab8be4e073dea697fef2c6f7 # v5.0.0
+        with:
+          version: "2.11.1"
+
+      - name: Validate VM configuration without connecting to state or Proxmox
+        working-directory: infrastructure/agentsview-browser
+        run: |
+          set -euo pipefail
+          bash -n create.sh
+          pkgx pkgx@1 +opentofu.org@1.13.13 bash -ec '
+            tofu fmt -check -diff
+            tofu init -backend=false -input=false -lockfile=readonly
+            tofu validate
+          '

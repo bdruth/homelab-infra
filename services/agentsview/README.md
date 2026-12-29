@@ -190,6 +190,31 @@ Search by meaning (`mode=semantic`) and keyword plus meaning
   NAS gave 170 to 184 documents per second through the balancer. Run the
   role again without the overrides when the build is done.
 
+## Personal chat collectors
+
+[VM 115](../../infrastructure/agentsview-browser/README.md) keeps Chrome
+signed in. CT104 imports [ChatGPT and Claude](web/README.md) every 30
+minutes. This includes saved phone and extension chats that appear in
+the signed-in accounts' history. [Cloud Cowork](cowork/README.md) has
+its own extension and upload timer. [Open WebUI](openwebui/README.md)
+runs separately on GTi every five minutes and appears under the Claude
+project `open_webui`. The component guides cover scope, alerts and recovery.
+
+To redeploy from the repository root, unlock git-crypt and use a workstation
+with root SSH access to VM 115 and CT104 and sudo access on GTi. Preview the
+changes first, then repeat without `--check` to apply them.
+
+    ansible-playbook -i services/inventory.yml \
+      -i services/agentsview/collectors.hosts.yml \
+      services/agentsview/collectors.yml --check
+
+The playbook provisions the browser before authorizing its public keys on
+CT104. After a rebuild, verify the guest SSH host keys through Proxmox,
+refresh the checked-in host pins and addresses, then deploy and sign in
+through the [VM console](web/README.md). Browser profiles, private SSH keys
+and transcripts stay on their hosts. CI validates the collectors without
+production credentials. Only the operator has SSH access to the browser VM.
+
 ## Transcript uploaders
 
 Every host in the `agentsview_uploaders` group pushes its native Claude

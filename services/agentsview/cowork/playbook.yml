@@ -1,0 +1,14 @@
+---
+- name: Install Cowork on the dedicated browser VM
+  hosts: agentsview-browser
+  gather_facts: false
+  tasks:
+    - name: Verify the browser VM
+      ansible.builtin.command: hostname -s
+      register: cowork_hostname
+      changed_when: false
+      check_mode: false
+      failed_when: cowork_hostname.stdout | trim != 'agentsview-browser'
+
+    - name: Install Cowork
+      ansible.builtin.import_tasks: tasks.yml

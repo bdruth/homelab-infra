@@ -1,0 +1,6 @@
+#!/bin/sh
+# Chrome exchanges framed messages on stdin/stdout. No login shell or remote forwarding.
+exec /usr/bin/ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/agentsview-browser/known_hosts \
+  -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -i /home/browser/.ssh/avchrome -T avchrome@192.168.7.58 chrome-host
