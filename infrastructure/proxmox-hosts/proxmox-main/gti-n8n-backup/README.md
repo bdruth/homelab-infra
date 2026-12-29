@@ -116,6 +116,13 @@ The restored workflow triggers stayed disabled during the rehearsal.
    have landed on PostgreSQL 18, preserve that database and reconcile the new
    writes before returning to PostgreSQL 16.
 
+For an existing PostgreSQL 16 cluster, the deployment role requires the
+PostgreSQL 18 version file and a root-owned
+`/opt/n8n-ai-starter-kit/data/.postgres18-restore-verified` file. Create the
+verification file only after the final restore and database checks pass.
+Remove it when returning to PostgreSQL 16 so a later deployment cannot
+automatically switch the stack back to the PostgreSQL 18 directory.
+
 Publish the live Compose change only when the tested data directory and
 migration window are ready. Merging a change under `services/nvidia-gpu/`
 can start the Services deployment.

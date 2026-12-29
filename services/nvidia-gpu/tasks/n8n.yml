@@ -3,6 +3,39 @@
 
 # We're using podman-docker from packages.yml instead of docker.io
 
+- name: Check for the previous n8n PostgreSQL cluster
+  ansible.builtin.stat:
+    path: "{{ n8n_install_dir }}/data/postgres/PG_VERSION"
+    get_checksum: false
+  register: n8n_postgres16_version
+
+- name: Confirm the PostgreSQL 18 restore before upgrading an existing stack
+  when: n8n_postgres16_version.stat.exists
+  block:
+    - name: Check the database migration verification file
+      ansible.builtin.stat:
+        path: "{{ n8n_install_dir }}/data/.postgres18-restore-verified"
+        get_checksum: false
+      register: n8n_postgres18_restore
+
+    - name: Require the verified database restore
+      ansible.builtin.assert:
+        that:
+          - n8n_postgres18_restore.stat.isreg | default(false)
+          - n8n_postgres18_restore.stat.uid | default(-1) == 0
+        fail_msg: Restore and verify both n8n databases on PostgreSQL 18 before deploying.
+
+    - name: Read the restored PostgreSQL major version
+      ansible.builtin.slurp:
+        src: "{{ n8n_install_dir }}/data/postgres18/18/docker/PG_VERSION"
+      register: n8n_postgres18_version
+
+    - name: Require the PostgreSQL 18 data layout
+      ansible.builtin.assert:
+        that:
+          - n8n_postgres18_version.content | b64decode | trim == '18'
+        fail_msg: The restored n8n database directory must contain a PostgreSQL 18 cluster.
+
 - name: Create n8n base directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -17,7 +50,7 @@
 
 - name: Create postgres data directory with proper permissions
   ansible.builtin.file:
-    path: "{{ n8n_install_dir }}/data/postgres"
+    path: "{{ n8n_install_dir }}/data/postgres18"
     state: directory
     # postgres container typically runs as user 999:999
     mode: "0700" # postgres is strict about permissions
