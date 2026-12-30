@@ -43,13 +43,16 @@ mkdir restore-attempt/data
 work="$bundle/restore-attempt"
 name="bitmagnet-restore-${bundle##*.}"
 [[ "$name" =~ ^bitmagnet-restore-[A-Za-z0-9]{8}$ ]]
-container=
+checksum_name="$name-checksums"
 cleanup() {
     local code=$?
+    local candidate
     trap - EXIT
-    if [[ -n "$container" && $("$runtime" inspect --format '{{index .Config.Labels "local.homelab.test"}}' "$container" 2>/dev/null) == "$name" ]]; then
-        "$runtime" rm -f "$container" >/dev/null || code=18
-    fi
+    for candidate in "$checksum_name" "$name"; do
+        if [[ $("$runtime" container inspect --format '{{index .Config.Labels "local.homelab.test"}}' "$candidate" 2>/dev/null) == "$name" ]]; then
+            "$runtime" rm -f "$candidate" >/dev/null || code=18
+        fi
+    done
     exit "$code"
 }
 trap cleanup EXIT
@@ -83,10 +86,15 @@ SELECT jsonb_build_object('database_size_bytes',pg_database_size(current_databas
 jq -e '.database_available and .data_checksums and .database_size_bytes > 0 and .invalid_indexes == 0' <<< "$result" >/dev/null
 "$runtime" stop -t 75 "$container" >/dev/null
 [[ $("$runtime" inspect --format '{{.State.ExitCode}}' "$container") == 0 ]]
-"$runtime" run --rm --pull=never --network none --read-only --cpuset-cpus "$core" --memory "$limit" \
+checksum_container=$("$runtime" create --pull=never --network none --read-only \
+    --name "$checksum_name" --label "local.homelab.test=$name" --log-driver json-file \
+    --cpuset-cpus "$core" --memory "$limit" \
     --user postgres --mount "type=bind,src=$work/data,dst=/var/lib/postgresql/data,ro=true" \
-    --entrypoint /bin/sh "$image" -ec 'exec pg_checksums --check -D /var/lib/postgresql/data' \
-    > "$work/page-check.private.log" 2>&1
+    --entrypoint /bin/sh "$image" -ec 'exec pg_checksums --check -D /var/lib/postgresql/data')
+"$runtime" start "$checksum_container" >/dev/null
+checksum_status=$("$runtime" wait "$checksum_container")
+"$runtime" logs "$checksum_container" > "$work/page-check.private.log" 2>&1
+[[ "$checksum_status" == 0 ]]
 grep -Eq '^Bad checksums:[[:space:]]+0[[:space:]]*$' "$work/page-check.private.log"
 blocks=$(awk -F: '$1 == "Blocks scanned" {gsub(/[[:space:]]/,"",$2); print $2}' "$work/page-check.private.log")
 [[ "$blocks" =~ ^[1-9][0-9]*$ ]]
