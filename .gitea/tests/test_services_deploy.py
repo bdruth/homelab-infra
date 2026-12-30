@@ -111,6 +111,7 @@ class ServicesDeploymentTest(unittest.TestCase):
             "services/agentsview/collectors.hosts.yml", "services/agentsview/browser/desktop",
             "services/agentsview/cowork/extension/collector.js", "services/agentsview/web/sync.py",
             "services/agentsview/openwebui/deploy.yml", "infrastructure/agentsview-browser/main.tf",
+            "services/agentsview/files/agentsview-ingestion.py", "services/agentsview/tests/test_ingestion.py",
         )
         self.assertEqual(self.classify(before, after)[0], "")
         after = self.commit("services/gitea/tasks/main.yml")

@@ -1,8 +1,11 @@
 #!/usr/bin/python3
 """Compare recent NAS Codex receipts to the live read-only SQLite index."""
+import hashlib
 import json
+import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -10,20 +13,53 @@ from pathlib import Path
 
 STATE = Path("/var/lib/agentsview-ingestion/pending.json")
 LIMIT = 900
+HASH_READ_LIMIT = 8 * 2**20
 
 
-def check(db, receipts, previous):
+def mirror_matches(source, source_root, size, mtime, digest):
+    try:
+        resolved = source.resolve(strict=True)
+        if not resolved.is_relative_to(source_root):
+            return False
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+        with os.fdopen(os.open(resolved, flags), "rb") as handle:
+            before = os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                return False
+            if (before.st_size, before.st_mtime_ns // 10**9) != (size, mtime):
+                return False
+            contents = handle.read(size + 1)
+            after = source.stat()
+    except (OSError, RuntimeError):
+        return False
+    return (len(contents) == size and os.path.samestat(before, after)
+            and before.st_mtime_ns == after.st_mtime_ns
+            and before.st_ctime_ns == after.st_ctime_ns
+            and hashlib.sha256(contents).hexdigest() == digest)
+
+
+def check(db, receipts, previous, source_root=Path("/sources")):
     pending = {}
+    remaining_hash_bytes = HASH_READ_LIMIT
+    cutoff = time.time() - LIMIT
     for path in previous.keys() | receipts.keys():
-        source = "/sources/" + path
         row = db.execute(
-            "SELECT file_size, file_mtime FROM sessions "
+            "SELECT file_size, file_mtime, file_hash FROM sessions "
             "WHERE agent='codex' AND file_path=? AND deleted_at IS NULL",
-            (source,),
+            ("/sources/" + path,),
         ).fetchone()
         current = receipts.get(path)
         if current and row and (row[0], row[1] // 10**9) == tuple(current[1:]):
             continue
+        # The mirror can restore an older timestamp on an already indexed file.
+        # For overdue receipts, compare its bytes before raising an alert.
+        if current and row and row[2]:
+            received, size, mtime = current
+            if (received <= cutoff and row[0] == size and row[1] // 10**9 > mtime
+                    and 0 <= size < remaining_hash_bytes):
+                remaining_hash_bytes -= size + 1
+                if mirror_matches(source_root / path, source_root, size, mtime, row[2]):
+                    continue
         # Keep the oldest outstanding append until the index passes it.
         # Frequent uploads must not continually reset the grace period.
         old = previous.get(path)
