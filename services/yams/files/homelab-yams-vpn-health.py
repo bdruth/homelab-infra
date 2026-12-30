@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -15,6 +16,17 @@ INFLUX_URL = "http://influxdb.cusack-ruth.name:8086/write?db=disk_monitoring&pre
 INSPECT_FORMAT = (
     "{{.Name}}\t{{.Id}}\t{{.State.Running}}\t{{.State.Pid}}\t"
     "{{.HostConfig.NetworkMode}}\t{{.State.StartedAt}}"
+)
+
+FAILURE_FORMAT = (
+    "{{.State.Running}}\t{{.State.Restarting}}\t{{.State.ExitCode}}\t"
+    "{{.RestartCount}}\t{{json .State.Error}}"
+)
+ERROR_CLASSES = (
+    ("port_binding", r"address already in use|port is already allocated"),
+    ("network_namespace", r"netns|network namespace|netavark"),
+    ("mount_or_storage", r"\bmount\b|no space left|input/output error|read-only file system"),
+    ("permission", r"permission denied|operation not permitted"),
 )
 
 
@@ -74,6 +86,38 @@ def sample():
     }
 
 
+def engine_failure_state(name):
+    """Capture a small Podman status record without logging native error text."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/podman", "container", "inspect", "--format", FAILURE_FORMAT, name],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=4,
+        )
+        running, restarting, exit_code, restarts, error_text = result.stdout.strip().split("\t", 4)
+        error = json.loads(error_text)
+        if running not in ("true", "false") or restarting not in ("true", "false"):
+            return {"state": "unavailable"}
+        state = "stopped"
+        if restarting == "true":
+            state = "restarting"
+        elif running == "true":
+            state = "running"
+        error_class = "none"
+        if error:
+            error_class = next(
+                (key for key, pattern in ERROR_CLASSES if re.search(pattern, str(error), re.IGNORECASE)),
+                "other",
+            )
+        return {"state": state, "exit_code": int(exit_code), "restart_count": int(restarts),
+                "error_class": error_class}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"state": "unavailable"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe-only", action="store_true", help="Print the status without writing a metric.")
@@ -83,6 +127,10 @@ def main():
     if options.probe_only:
         print(json.dumps(result, sort_keys=True))
         return 0 if result["up"] else 1
+
+    if not result["up"]:
+        status = json.dumps({"health": result, "engine": engine_failure_state("gluetun")}, sort_keys=True)
+        print(f"YAMS VPN unhealthy {status}", flush=True)
 
     fields = ",".join(f"{key}={value}i" for key, value in result.items())
     metric = f"yams_vpn_health,host=ubuntu-22 {fields} {int(time.time())}"

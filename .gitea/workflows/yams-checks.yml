@@ -1,0 +1,33 @@
+---
+name: YAMS VPN monitor checks
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/yams/files/homelab-yams-vpn-health.py"
+      - "services/yams/tests/test_vpn_health.py"
+      - ".gitea/workflows/yams-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/yams/files/homelab-yams-vpn-health.py"
+      - "services/yams/tests/test_vpn_health.py"
+      - ".gitea/workflows/yams-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  yams-vpn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test VPN health and redacted failure reports
+        run: python3 -B -m unittest discover -s services/yams/tests -v
