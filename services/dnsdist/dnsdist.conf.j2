@@ -68,8 +68,10 @@ addAction(NotRule(privateName), PoolAction("public"))
 addAction(NotRule(PoolAvailableRule("")), RCodeAction(DNSRCode.SERVFAIL))
 
 for _, pool in ipairs({"", "public"}) do
+    -- Briefly cache public failures so immediate retries do not add upstream load.
+    local temporaryFailureTTL = pool == "public" and 2 or 15
     getPool(pool):setCache(newPacketCache(10000, {
-        maxTTL=3600, minTTL=0, temporaryFailureTTL=15, staleTTL=900, dontAge=false
+        maxTTL=3600, minTTL=0, temporaryFailureTTL=temporaryFailureTTL, staleTTL=900, dontAge=false
     }))
 end
 
