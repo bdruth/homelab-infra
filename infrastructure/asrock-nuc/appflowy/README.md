@@ -31,6 +31,26 @@ or the compressed object cannot be opened. A failure can identify a gap that
 already existed in the source data. Keep it visible and verify recovered
 documents through the isolated AppFlowy API before treating the restore as sound.
 
+## Asrock reboot
+
+During an attended Asrock reboot, stop AppFlowy and its publication reader
+before starting the host shutdown. In the Dec 29 reboot, systemd began
+stopping the web container's scope before the AppFlowy stop unit ran. The
+web container then exited with code 137. A normal Podman stop of the same
+web image exited cleanly in isolation.
+
+```sh
+sudo systemctl stop appflowy-publish.service appflowy-boot.service
+sudo podman ps -a --filter label=com.docker.compose.project=appflowy-cloud \
+  --format '{{.Names}} {{.State}} {{.ExitCode}}'
+```
+
+Check that the eight containers in the running baseline stopped cleanly
+before rebooting. The AI container is already stopped. If a stop fails,
+inspect the exact unit and container before proceeding. After boot, confirm
+the ordered startup, PostgreSQL and GoTrue health, and both the published
+AppFlowy health and publication routes.
+
 ## Legacy mobile health and published snapshots
 
 Asrock runs the legacy AppFlowy Cloud API. Keep this exact rewrite inside its
