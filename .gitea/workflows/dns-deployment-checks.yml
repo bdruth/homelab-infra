@@ -20,6 +20,7 @@ name: DNS Deployment Checks
       - ".gitea/deployment-key.sh"
       - ".gitea/tests/test_deployment_plan.py"
       - ".gitea/tests/test_pihole_deployment.py"
+      - ".gitea/tests/test_services_deploy.py"
       - ".gitea/workflows/infrastructure-deploy.yml"
       - ".gitea/workflows/dns-deployment-checks.yml"
   push:
@@ -40,6 +41,7 @@ name: DNS Deployment Checks
       - ".gitea/deployment-key.sh"
       - ".gitea/tests/test_deployment_plan.py"
       - ".gitea/tests/test_pihole_deployment.py"
+      - ".gitea/tests/test_services_deploy.py"
       - ".gitea/workflows/infrastructure-deploy.yml"
       - ".gitea/workflows/dns-deployment-checks.yml"
 
@@ -51,21 +53,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     container:
-      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+      image: docker.io/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install git-crypt for temporary test repositories
+      - name: Install regression-test dependencies
         run: |
           set -eu
           apt-get update
-          apt-get install -y --no-install-recommends git-crypt=0.7.0-0.1
+          apt-get install -y --no-install-recommends git-crypt=0.7.0-0.1 python3-yaml
       - name: Test Pi-hole deployment selection
         run: python3 -m unittest discover -s .gitea/tests -p test_pihole_deployment.py -v
       - name: Test protection against deleting Proxmox guests
         run: python3 -m unittest discover -s .gitea/tests -p test_deployment_plan.py -v
+      - name: Test CI-only deployment selection
+        run: >-
+          python3 .gitea/tests/test_services_deploy.py
+          ServicesDeploymentTest.test_infrastructure_bootstrap_change_runs_verification_only
       - name: Test Tailnet DNS saved plans
         working-directory: infrastructure/dns/dns-ha/tailnet
         run: python3 -m unittest -v test_check_route

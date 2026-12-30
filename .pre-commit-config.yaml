@@ -12,7 +12,7 @@ repos:
         name: MegaLinter (changed files)
         entry: &megalinter_entry sh run-megalinter.sh
         language: node
-        language_version: 24.23.0
+        language_version: 24.24.0
         additional_dependencies: [mega-linter-runner@10.2.0]
         require_serial: true
         args:
@@ -34,7 +34,7 @@ repos:
         name: MegaLinter (full repository)
         entry: *megalinter_entry
         language: node
-        language_version: 24.23.0
+        language_version: 24.24.0
         additional_dependencies: [mega-linter-runner@10.2.0]
         require_serial: true
         pass_filenames: false

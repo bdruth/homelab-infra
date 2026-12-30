@@ -162,8 +162,11 @@ class ServicesDeploymentTest(unittest.TestCase):
             "pkgx-deploy.sh", "setup-ansible.sh", "ansible-python-requirements.txt",
             "services-pkgx-deploy.sh", ".gitea/workflows/services-deploy.yml",
             ".gitea/workflows/infrastructure-deploy.yml", ".gitea/tests/test_services_deploy.py",
+            ".gitea/workflows/dns-deployment-checks.yml", ".gitea/workflows/yams-checks.yml",
+            ".pre-commit-config.yaml",
         )
         self.assertEqual(self.classify(before, after, self.infrastructure_guard)[0], "deploy=false\n")
+        self.assertEqual(self.classify(before, after)[0], "verify_collections=true\n")
         after = self.commit("services/pihole/tasks/main.yml")
         self.assertEqual(self.classify(before, after, self.infrastructure_guard)[0], "deploy=true\n")
         for step in self.infrastructure_steps:
