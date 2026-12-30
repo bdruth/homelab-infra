@@ -1,6 +1,11 @@
 ---
 # Main tasks for installing Fission via Helm
 
+- name: Prepare the Kubernetes client
+  ansible.builtin.include_role:
+    name: microk8s
+    tasks_from: kubernetes-client.yml
+
 - name: Ensure MicroK8s hostpath-storage addon is enabled
   ansible.builtin.command: microk8s enable hostpath-storage
   register: storage_result
@@ -8,11 +13,15 @@
   failed_when: storage_result.rc != 0 and 'already enabled' not in storage_result.stderr
 
 - name: Add Fission Helm repository
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.helm_repository:
     name: "{{ chart_repo_name }}"
     repo_url: "{{ chart_repo_url }}"
 
 - name: Install Fission CRDs using server-side apply (workaround for annotation size limit)
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     src: >-
       https://raw.githubusercontent.com/fission/fission/v{{ fission_chart_version | regex_replace('^v', '') }}/crds/v1/fission.io_{{ item }}.yaml
@@ -29,6 +38,8 @@
           is version('1.27.0', '>=', version_type='semver') else []) }}
 
 - name: Ensure Fission namespace exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     api_version: v1
     kind: Namespace
@@ -36,12 +47,16 @@
     state: present
 
 - name: Add KEDA Helm repository
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.helm_repository:
     name: "{{ keda_chart_repo_name }}"
     repo_url: "{{ keda_chart_repo_url }}"
   when: fission_keda_enabled | bool
 
 - name: Ensure KEDA namespace exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     api_version: v1
     kind: Namespace
@@ -50,6 +65,8 @@
   when: fission_keda_enabled | bool
 
 - name: Deploy or upgrade KEDA release (backs Fission's mqtrigger-keda autoscaler)
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.helm:
     name: "{{ keda_release_name }}"
     chart_ref: "{{ keda_chart_name }}"
@@ -116,6 +133,8 @@
             mode: '0644'
 
     - name: Deploy or upgrade Fission release
+      vars:
+        ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
       kubernetes.core.helm:
         name: "{{ release_name }}"
         chart_ref: "{{ chart_name }}"
@@ -136,6 +155,8 @@
       diff: false
 
 - name: Allow the configured connector to reach the Fission internal router
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     apply: true
