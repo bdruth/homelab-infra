@@ -86,3 +86,32 @@ If the candidate fails, repeat scoped shutdown in the same order, restore
 private config and the sealed Compose file as needed, and bring up the old
 image with the same readiness checks. Retain PostgreSQL data in place after a
 clean shutdown. Use its recovery backup only if the data itself needs repair.
+
+### Verify a Bitmagnet database restore
+
+Run `check-bitmagnet-restore.sh` on an isolated recovery host with space for the
+sealed archive and restored database. On Synology, wait for native backup jobs
+to finish and storage activity to settle. Use a new root-owned Btrfs directory
+created with `mktemp -d /volume1/@bitmagnet-restore.XXXXXXXX`.
+
+Copy the archive and its `source.json`, `SEALED.json`, and `fingerprint.sql`
+from verified custody into the private recovery directory. Set the directory
+mode to 0700 and the file modes to 0600. From the recovery directory, run
+`umask 077` and create the input manifest:
+
+```sh
+sha256sum source.json SEALED.json fingerprint.sql > RESTORE-INPUT.SHA256SUMS
+```
+
+Cache the verified PostgreSQL 16.16 image for the recovery host. The pin is
+`docker.io/library/postgres@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae`.
+Run the verifier with `podman`, `/usr/local/bin/docker`, or Synology's
+`/var/packages/ContainerManager/target/usr/bin/docker`, the private recovery
+directory, and one available CPU number. The verifier checks the archive and
+the matching source and seal receipts before creating a networkless container
+with one CPU, 2 GiB of RAM, and a fresh scratch data directory.
+
+Accept the restore only when `restore-attempt/acceptance.json` confirms the
+source fingerprint, valid indexes, a clean shutdown, and a successful
+PostgreSQL page checksum scan. Preserve the archive, receipts, and private
+logs until the restore review is complete.
