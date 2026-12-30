@@ -30,14 +30,10 @@
     state: present
   when: install_microk8s | bool
 
-- name: Install Python Kubernetes client library
-  ansible.builtin.apt:
-    name: python3-kubernetes
-    state: present
-    update_cache: true
-  when:
-    - install_microk8s | bool
-    - ansible_pkg_mgr == 'apt'
+- name: Prepare the Kubernetes client
+  ansible.builtin.import_tasks: kubernetes-client.yml
+  vars:
+    microk8s_configure_kubernetes_client: "{{ install_microk8s }}"
 
 - name: Check if MicroK8s is already installed
   ansible.builtin.command: snap list microk8s
@@ -133,6 +129,8 @@
   changed_when: addon_enable_result.rc == 0
 
 - name: Pin enabled MicroK8s add-on images
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: patched
     merge_type:
@@ -225,6 +223,8 @@
 # Fluent Bit adopts an already-running manual kubectl install (homelab-infra-51a.2) so a
 # cluster rebuild reproduces it; the DaemonSet ships kubelet/containerd/container logs to Graylog.
 - name: Ensure fluent-bit logging namespace exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     definition:
@@ -235,6 +235,8 @@
   when: microk8s_fluentbit_enabled | bool
 
 - name: Ensure fluent-bit ServiceAccount exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     definition:
@@ -246,6 +248,8 @@
   when: microk8s_fluentbit_enabled | bool
 
 - name: Ensure fluent-bit ClusterRole exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     definition:
@@ -260,6 +264,8 @@
   when: microk8s_fluentbit_enabled | bool
 
 - name: Ensure fluent-bit ClusterRoleBinding exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     definition:
@@ -287,6 +293,8 @@
   when: microk8s_fluentbit_enabled | bool
 
 - name: Deploy fluent-bit ConfigMap
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     definition:
@@ -301,6 +309,8 @@
   when: microk8s_fluentbit_enabled | bool
 
 - name: Deploy fluent-bit DaemonSet
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     state: present
     definition:

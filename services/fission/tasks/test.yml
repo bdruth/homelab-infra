@@ -2,6 +2,8 @@
 # Test tasks for Fission deployment
 
 - name: Verify Fission namespace exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s_info:
     api_version: v1
     kind: Namespace
@@ -15,6 +17,8 @@
     fail_msg: "Fission namespace '{{ fission_namespace }}' was not found"
 
 - name: Get Fission pods in namespace
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s_info:
     api_version: v1
     kind: Pod

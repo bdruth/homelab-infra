@@ -1,0 +1,46 @@
+---
+- name: Prepare the Kubernetes deployment client
+  when:
+    - not ansible_check_mode
+    - microk8s_configure_kubernetes_client | default(true) | bool
+    - not (microk8s_kubernetes_client_prepared | default(false) | bool)
+  block:
+    - name: Install prerequisites for the Kubernetes client environment
+      ansible.builtin.apt:
+        name:
+          - python3-venv
+          - python3-packaging
+        state: present
+        cache_valid_time: 3600
+
+    - name: Copy the pinned Kubernetes client requirements
+      ansible.builtin.copy:
+        src: kubernetes-client-requirements.txt
+        dest: /etc/homelab-kubernetes-client-requirements.txt
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the pinned Kubernetes client
+      ansible.builtin.pip:
+        requirements: /etc/homelab-kubernetes-client-requirements.txt
+        virtualenv: /opt/homelab-kubernetes-client
+        virtualenv_command: /usr/bin/python3 -m venv
+        extra_args: "--require-hashes --only-binary=:all: --no-cache-dir --disable-pip-version-check"
+
+    - name: Record the prepared Kubernetes client for this play
+      ansible.builtin.set_fact:
+        microk8s_kubernetes_client_prepared: true
+
+- name: Find the pinned Kubernetes client interpreter
+  ansible.builtin.stat:
+    path: /opt/homelab-kubernetes-client/bin/python
+    follow: true
+  register: microk8s_kubernetes_client_interpreter
+
+- name: Select the interpreter for Kubernetes modules
+  ansible.builtin.set_fact:
+    microk8s_kubernetes_python: >-
+      {{ '/opt/homelab-kubernetes-client/bin/python'
+         if microk8s_kubernetes_client_interpreter.stat.exists
+         else (ansible_python_interpreter | default('auto')) }}
