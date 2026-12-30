@@ -1,5 +1,7 @@
 ---
 - name: Wait for the NATS StatefulSet to be ready
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s_info:
     api_version: apps/v1
     kind: StatefulSet
@@ -24,6 +26,8 @@
     nats_claim_live_volumes: "{{ nats_statefulset.resources[0].spec.template.spec.volumes | default([]) }}"
 
 - name: Read the NATS client Service
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s_info:
     api_version: v1
     kind: Service
@@ -49,6 +53,7 @@
       - "kubernetes.io/service-name={{ nats_check_release }}"
   register: nats_client_endpoints
   vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
     nats_client_ready: >-
       {%- set result = namespace(ready=false) -%}
       {%- for slice in nats_client_endpoints.resources -%}

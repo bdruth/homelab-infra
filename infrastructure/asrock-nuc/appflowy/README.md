@@ -61,37 +61,19 @@ backend's health endpoint.
 rewrite ^/api/health$ /health break;
 ```
 
-The files under `publication/` recover the read-only bridge for an existing
-publication. Keep the original `document.json` and matching publication
-metadata in the private host backup. Verify the saved document's hash before
-restoring it. Use the saved metadata to render both `.in` templates.
+For the Public workspace, see the [publication setup and recovery guide](publication/refresh/README.md).
+The gateway forwards the namespace's document snapshot requests to the
+read-only reader. The reader rechecks Cloud publication state on every request.
+Saved body edits are refreshed automatically, including for newly published
+documents. Keep unpublished content and other workspaces outside this route.
 
-| Placeholder | Source |
-| --- | --- |
-| `CONTAINER_DNS` | The DNS address for the AppFlowy Podman network, as used by the gateway |
-| `NAMESPACE` | The saved document's `namespace` |
-| `PUBLISH_NAME` | The saved document's `publishName` |
-| `VIEW_ID` | The saved document's `view.viewId` |
-| `PUBLISHED_AT` | `data.publish_timestamp` from the publication-info response captured with the document |
-| `LAST_EDITED` | `data.view.last_edited_time` from the matching publication metadata response |
+In AppFlowy Legacy use **Settings → Sites → Published Pages → … → Copy Link**
+or the link icon on **Share → Publish**. The Share tab's collaboration link
+opens the signed-in editor. Test a public link signed out and verify the body
+renders. The HTML shell can return 200 even when the snapshot is missing.
 
-Use letters, digits, hyphens and underscores in the namespace and publish name.
-Use the view UUID as recorded. Preserve the captured ISO 8601 UTC timestamp
-and the positive integer edit time. A mismatch indicates that the saved
-snapshot needs to be reverified against the publication.
-
-Stage the rendered `nginx.conf`, `serve.js` and the verified `document.json` at
-`/opt/appflowy-publish`, with read access for container UID 101. The existing
-root Quadlet is `/etc/containers/systemd/appflowy-publish.container` and joins
-`appflowy-cloud_default` without a published host port. Place the rendered
-gateway location in the server block that fronts this AppFlowy Cloud instance.
-
-During a restore, validate both nginx configurations before reloading. The exact
-snapshot route should return the saved bytes while the matching publication is
-public. An unpublished or changed document should return 404, malformed
-publication state should return 503, and the two status routes should remain
-internal. Verify `/api/health` and that other API paths still reach AppFlowy
-Cloud unchanged.
+See [public navigation](publication/navigation/README.md) to restore the
+expanded General folder on desktop and mobile.
 
 ## Gateway image
 
@@ -141,7 +123,8 @@ python3 render-gateway-fence.py < nginx.original.conf > nginx.fenced.conf
 ```
 
 The candidate returns HTTP 503 for new application requests through the
-gateway. The exact publication snapshot remains available for GET and HEAD.
+gateway. Only GET and HEAD to the configured publication snapshot routes pass the fence.
+The reader still requires live Cloud verification.
 The separate nginx status listener remains available for observation. Review
 the diff and validate the candidate with the gateway's exact nginx image
 before making a live change. If the source shape has changed, inspect the
@@ -176,20 +159,10 @@ The Asrock refresh service reads the saved document from object storage.
 The public endpoint independently serves the last verified snapshot. The
 normal refresh timer invokes the service approximately every 30 seconds.
 
-Render the candidate by passing the host-owned refresh script to
-`publication/render-refresh-backoff.py` on standard input. The renderer
-accepts the tested source hash. Keep the rendered script and its settings
-in private staging.
-
-After the object store returns to health, stage the original script and any
-existing drop-in for rollback. Pause the refresh timer while the service is
-idle. Install the rendered code at `/opt/appflowy-refresh/refresh.py` with
-its original owner and mode. Install `publication/storage-backoff.conf` as
-`/etc/systemd/system/appflowy-refresh.service.d/60-storage-backoff.conf`.
-Check the combined service with `systemd-analyze verify`, reload systemd and
-resume the timer. Verify a scheduled refresh and a signed-out snapshot read.
-Roll back by pausing the timer while idle, restoring the original script
-and drop-in state, reloading systemd and resuming the timer.
+The multi-page refresher includes the storage backoff. Install it with
+the systemd drop-in as described in the publication guide. The compatibility
+script `publication/render-refresh-backoff.py` can also apply the backoff
+to the original single-page source for rollback.
 
 An S3 HTTP 502, 503 or 504 records a temporary failure and leaves the saved
 snapshot in place. The existing timer skips refresh work until the retry

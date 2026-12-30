@@ -1,12 +1,21 @@
 ---
 # Main tasks for installing NATS via Helm
 
+- name: Prepare the Kubernetes client
+  ansible.builtin.include_role:
+    name: microk8s
+    tasks_from: kubernetes-client.yml
+
 - name: Add NATS Helm repository
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.helm_repository:
     name: "{{ chart_repo_name }}"
     repo_url: "{{ chart_repo_url }}"
 
 - name: Ensure NATS namespace exists
+  vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
   kubernetes.core.k8s:
     api_version: v1
     kind: Namespace
@@ -21,6 +30,7 @@
 
 - name: Deploy or upgrade NATS release
   vars:
+    ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
     nats_container_image: >-
       {{ (nats_chart_values.container | default({})).image
          | default({'fullImageName': nats_server_image}) }}
@@ -36,4 +46,4 @@
       {{ {'podTemplate': {'configChecksumAnnotation': true}}
          | combine(nats_chart_values, {'container': {'image': nats_container_image}}, recursive=true) }}
     wait: true
-    wait_timeout: 60s
+    timeout: 60s

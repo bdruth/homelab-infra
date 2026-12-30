@@ -10,6 +10,14 @@
         name: nats_check_defaults
       when: "'nats' in host_roles | default([])"
 
+    - name: Select the existing Kubernetes client
+      ansible.builtin.include_role:
+        name: microk8s
+        tasks_from: kubernetes-client.yml
+      vars:
+        microk8s_configure_kubernetes_client: false
+      when: "'nats' in host_roles | default([])"
+
     - name: Check the existing NATS release
       ansible.builtin.include_tasks: tasks/test.yml
       vars:

@@ -1,0 +1,4 @@
+weasyprint
+pycrdt==0.14.13
+pillow
+gunicorn
