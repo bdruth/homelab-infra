@@ -47,6 +47,11 @@ cache both immutable images and verify that the rendered Compose candidate
 changes only `services.gluetun.image`. Wait for idle qBittorrent transfers and
 verify the existing Sonarr and Radarr connection before a planned interruption.
 
+Use a positive stop timeout on Ubuntu-22. A networkless test on the installed
+Podman 4.9.3 exited with code 137 when using `--time -1`. The same test stopped
+cleanly with a positive timeout. Allow PostgreSQL its existing 75-second stop
+budget and verify its exit code and shutdown log.
+
 1. Stop `qbittorrent` and `bitmagnet` first. Stop `bitmagnet-postgres` and confirm
    a clean database shutdown, then stop `gluetun` if still running. Keep
    unrelated containers and the project's systemd unit running.
@@ -66,6 +71,10 @@ verify the existing Sonarr and Radarr connection before a planned interruption.
    Bitmagnet readiness, qBittorrent's queue and authenticated Sonarr and Radarr
    reads, and the next normal VPN monitor sample. Compare the five other YAMS
    generations with the preflight.
+
+If PostgreSQL stops uncleanly, preserve its data and wait for WAL recovery
+after the tunnel is healthy. Confirm that PostgreSQL accepts connections as
+primary before starting Bitmagnet and qBittorrent.
 
 For recreated containers, the normal startup command is
 `docker compose up -d --no-deps --pull never SERVICE` from `/opt/yams`, using
