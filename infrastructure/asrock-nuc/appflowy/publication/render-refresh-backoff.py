@@ -4,6 +4,7 @@
 import hashlib
 import sys
 
+MULTI = "b26e68590f05504e9992d994a9be62866abdb34a18c89c9611eddbcb52a3b0ff"
 EXPECTED = "cdc6a97aacdd5f726b29181edb6f37a2f6af7b802b12dff18fae83e5b06e6d32"
 
 REPLACEMENTS = (
@@ -78,7 +79,13 @@ def require(ok, reason):''',
 
 def main() -> None:
     source = sys.stdin.buffer.read()
-    if hashlib.sha256(source).hexdigest() != EXPECTED:
+    digest = hashlib.sha256(source).hexdigest()
+    # The multi-page service already includes the bounded retry handling.
+    # Continue to support the original single-page rollback source.
+    if digest == MULTI:
+        sys.stdout.buffer.write(source)
+        return
+    if digest != EXPECTED:
         raise SystemExit("AppFlowy refresh script has changed")
     for before, after in REPLACEMENTS:
         if source.count(before) != 1:

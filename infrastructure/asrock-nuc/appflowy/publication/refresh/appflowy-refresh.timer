@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for edits to the published AppFlowy page
+Description=Check for edits to published AppFlowy documents
 
 [Timer]
 OnActiveSec=5s

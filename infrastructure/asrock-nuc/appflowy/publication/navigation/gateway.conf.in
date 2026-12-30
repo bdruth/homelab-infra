@@ -1,0 +1,23 @@
+# Public workspace navigation for Web 0.18.4. Only published HTML opts in.
+location ~ "^/@NAMESPACE@/[A-Za-z0-9._~-]+/?$" {
+    proxy_pass $appflowy_web_backend;
+    proxy_set_header X-Scheme $scheme;
+    proxy_set_header Host $host;
+    proxy_set_header Accept-Encoding "";
+    sub_filter '<head>' '<head><script type="importmap">{"imports":{"/static/js/DirectoryStructure-BVrUsSGE.js":"/static/js/DirectoryStructure-BVrUsSGE.public-v1.js","/static/js/MobileTopBar-B8UCPUv6.js":"/static/js/MobileTopBar-B8UCPUv6.public-v1.js"}}</script>';
+}
+
+location = /static/js/DirectoryStructure-BVrUsSGE.public-v1.js {
+    proxy_pass $appflowy_web_backend/static/js/DirectoryStructure-BVrUsSGE.js;
+    proxy_set_header Accept-Encoding "";
+    sub_filter_types application/javascript;
+    sub_filter 'return getOutlineExpands()[view.view_id]||false' 'return getOutlineExpands()[view.view_id]||(variant===UIVariant.Publish&&view.view_id==="@GENERAL@"&&localStorage.getItem("public-closed:"+view.view_id)!=="1")';
+    sub_filter 'setOutlineExpands(view.view_id,isExpanded)' 'setOutlineExpands(view.view_id,isExpanded);if(variant===UIVariant.Publish&&view.view_id==="@GENERAL@")localStorage.setItem("public-closed:"+view.view_id,isExpanded?"0":"1")';
+}
+
+location = /static/js/MobileTopBar-B8UCPUv6.public-v1.js {
+    proxy_pass $appflowy_web_backend/static/js/MobileTopBar-B8UCPUv6.js;
+    proxy_set_header Accept-Encoding "";
+    sub_filter_types application/javascript;
+    sub_filter 'const[isExpanded,setIsExpanded]=React.useState(false);' 'const[isExpanded,setIsExpanded]=React.useState(location.pathname.startsWith("/@NAMESPACE@/")&&view.view_id==="@GENERAL@");';
+}

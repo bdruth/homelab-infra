@@ -25,19 +25,17 @@ http {
         proxy_read_timeout 4s;
         set $backend http://appflowy_cloud:8000;
 
-        location = /api/workspace/v2/published/@NAMESPACE@/@PUBLISH_NAME@/snapshot {
-            set $snapshot_published_at "@PUBLISHED_AT@";
-            set $snapshot_last_edited "@LAST_EDITED@";
+        location ~ "^/api/workspace/v2/published/@NAMESPACE@/[A-Za-z0-9._~-]+/snapshot$" {
             js_content publication.snapshot;
         }
 
-        location = /_status {
+        location ~ "^/_status/([a-f0-9-]{36})$" {
             internal;
-            proxy_pass $backend/api/workspace/v1/published-info/@VIEW_ID@;
+            proxy_pass $backend/api/workspace/v1/published-info/$1;
         }
-        location = /_metadata {
+        location ~ "^/_metadata/([A-Za-z0-9._~-]+)$" {
             internal;
-            proxy_pass $backend/api/workspace/v1/published/@NAMESPACE@/@PUBLISH_NAME@;
+            proxy_pass $backend/api/workspace/v1/published/@NAMESPACE@/$1;
         }
         location / { return 404; }
     }
