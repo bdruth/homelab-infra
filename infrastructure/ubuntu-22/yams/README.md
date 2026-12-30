@@ -111,6 +111,13 @@ directory, and one available CPU number. The verifier checks the archive and
 the matching source and seal receipts before creating a networkless container
 with one CPU, 2 GiB of RAM, and a fresh scratch data directory.
 
+For a limited maintenance window, run the verifier under the NAS's GNU
+`timeout --signal=TERM --kill-after=45s DURATION`. Choose a duration that
+leaves time for the 45-second cleanup allowance before the next scheduled
+backup. The timeout sends TERM first so the verifier can remove its restore
+and checksum containers. Confirm both containers have exited before the next
+backup starts.
+
 Accept the restore only when `restore-attempt/acceptance.json` confirms the
 source fingerprint, valid indexes, a clean shutdown, and a successful
 PostgreSQL page checksum scan. Preserve the archive, receipts, and private
