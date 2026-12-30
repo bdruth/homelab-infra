@@ -19,6 +19,7 @@ name: DNS Deployment Checks
       - ".gitea/ssh_known_hosts"
       - ".gitea/deployment-key.sh"
       - ".gitea/tests/test_deployment_plan.py"
+      - ".gitea/tests/test_dns_health_check.py"
       - ".gitea/tests/test_pihole_deployment.py"
       - ".gitea/workflows/infrastructure-deploy.yml"
       - ".gitea/workflows/dns-deployment-checks.yml"
@@ -39,6 +40,7 @@ name: DNS Deployment Checks
       - ".gitea/ssh_known_hosts"
       - ".gitea/deployment-key.sh"
       - ".gitea/tests/test_deployment_plan.py"
+      - ".gitea/tests/test_dns_health_check.py"
       - ".gitea/tests/test_pihole_deployment.py"
       - ".gitea/workflows/infrastructure-deploy.yml"
       - ".gitea/workflows/dns-deployment-checks.yml"
@@ -64,6 +66,8 @@ jobs:
           apt-get install -y --no-install-recommends git-crypt=0.7.0-0.1
       - name: Test Pi-hole deployment selection
         run: python3 -m unittest discover -s .gitea/tests -p test_pihole_deployment.py -v
+      - name: Test DNS resolver health handoff
+        run: python3 -m unittest discover -s .gitea/tests -p test_dns_health_check.py -v
       - name: Test protection against deleting Proxmox guests
         run: python3 -m unittest discover -s .gitea/tests -p test_deployment_plan.py -v
       - name: Test Tailnet DNS saved plans
