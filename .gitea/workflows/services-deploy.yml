@@ -28,6 +28,8 @@ name: Services Deployment Workflow
       - "!services/agentsview/web/**"
       - "!services/agentsview/collectors.yml"
       - "!services/agentsview/collectors.hosts.yml"
+      - "!services/agentsview/files/agentsview-ingestion.py"
+      - "!services/agentsview/tests/test_ingestion.py"
       - "ansible.cfg"
       - "requirements.yml"
       - ".gitea/ansible-collections.lock"
@@ -98,7 +100,8 @@ jobs:
             case "$path" in
               services/pihole/*|services/dnsdist/*|services/matterbridge/*) continue ;;
               services/agentsview/README.md|services/agentsview/collectors.yml|services/agentsview/collectors.hosts.yml|\
-              services/agentsview/browser/*|services/agentsview/cowork/*|services/agentsview/openwebui/*|services/agentsview/web/*) continue ;;
+              services/agentsview/browser/*|services/agentsview/cowork/*|services/agentsview/openwebui/*|services/agentsview/web/*|\
+              services/agentsview/files/agentsview-ingestion.py|services/agentsview/tests/test_ingestion.py) continue ;;
               services/*/*)
                 role=${path#services/}
                 role=${role%%/*}
