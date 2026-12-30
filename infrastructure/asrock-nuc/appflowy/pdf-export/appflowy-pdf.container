@@ -1,0 +1,24 @@
+[Unit]
+Description=AppFlowy Legacy private PDF export
+After=appflowy-boot.service network-online.target
+Wants=appflowy-boot.service network-online.target
+
+[Container]
+Image=localhost/appflowy-legacy-pdf:1
+Pull=never
+ContainerName=appflowy-pdf
+Network=appflowy-cloud_default
+ReadOnly=true
+ReadOnlyTmpfs=true
+User=65534:65534
+NoNewPrivileges=true
+DropCapability=all
+PodmanArgs=--memory=768m --pids-limit=64 --cpus=2 --ulimit=core=0:0
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=45s
+
+[Install]
+WantedBy=multi-user.target
