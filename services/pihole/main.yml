@@ -14,6 +14,8 @@
       CORE_VERSION: pi-hole
       WEB_VERSION: web
       FTL_VERSION: FTL
+    pihole_teleporter_sdk_path: /opt/pihole-teleporter-sdk
+    pihole_teleporter_sdk_requirements: /root/pi-hole-teleporter-sdk-requirements.txt
     pihole_min_free_mb: 1024
     # Reclaim pihole-FTL.db free pages once they pass this size.
     pihole_ftl_db_vacuum_threshold_mb: 512
@@ -123,6 +125,7 @@
         pkg:
           - curl
           - python3-pip
+          - python3-venv
           - python3-boto3
           - python3-packaging
         state: present
@@ -521,7 +524,31 @@
         marker: "{mark} s3_api_host"
         block: "{{ s3_api_host_ip }} {{ s3_api_host_name }}"
 
+    - name: Copy the pinned Teleporter SDK requirements
+      ansible.builtin.copy:
+        src: teleporter-sdk-requirements.txt
+        dest: "{{ pihole_teleporter_sdk_requirements }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the Teleporter SDK in its own environment
+      ansible.builtin.pip:
+        virtualenv: "{{ pihole_teleporter_sdk_path }}"
+        virtualenv_command: /usr/bin/python3 -m venv
+        requirements: "{{ pihole_teleporter_sdk_requirements }}"
+        extra_args: "--require-hashes --only-binary=:all: --no-cache-dir --disable-pip-version-check"
+      when: not ansible_check_mode
+
+    - name: Check for the Teleporter SDK interpreter
+      ansible.builtin.stat:
+        path: "{{ pihole_teleporter_sdk_path }}/bin/python"
+      register: pihole_teleporter_sdk_interpreter
+
     - name: Copy the Pi-hole Teleporter ZIP to the peer
+      vars:
+        ansible_python_interpreter: "{{ pihole_teleporter_sdk_path }}/bin/python"
+      when: not ansible_check_mode or pihole_teleporter_sdk_interpreter.stat.exists
       amazon.aws.s3_object:
         aws_access_key: "{{ lookup('env', 'AWS_ACCESS_KEY_ID') }}"
         aws_secret_key: "{{ lookup('env', 'AWS_SECRET_ACCESS_KEY') }}"
