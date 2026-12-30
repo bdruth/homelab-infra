@@ -177,7 +177,7 @@ install -m 0600 -- "$archive" "$local_archive_tmp"
 mv -fT -- "$local_archive_tmp" "$local_backup_dir/teleporter-latest.zip"
 local_archive_tmp=
 
-aws s3 cp "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}" ./current-teleporter.zip
+/usr/bin/aws s3 cp "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}" ./current-teleporter.zip
 mkdir current
 unzip -q ./current-teleporter.zip -d current
 
@@ -195,5 +195,5 @@ changes=$((changes+rv))
 if [ $changes -gt 0 ]
 then 
   echo "Found changes: $changes, upload new backup..."
-  aws s3 cp "$archive" "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}"
+  /usr/bin/aws s3 cp "$archive" "s3://{{ s3_teleporter_bucket_name }}/{{ s3_teleporter_object_name }}"
 fi
