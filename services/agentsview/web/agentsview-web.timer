@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll web conversations every half hour
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=30min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

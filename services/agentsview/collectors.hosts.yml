@@ -1,0 +1,20 @@
+---
+# Add to services/inventory.yml for the GTi and encrypted alert settings.
+all:
+  children:
+    agentsview_collectors:
+      vars:
+        ansible_user: root
+        ansible_python_interpreter: /usr/bin/python3
+        ansible_ssh_host_key_checking: true
+        ansible_ssh_common_args: >-
+          -o BatchMode=yes -o StrictHostKeyChecking=yes
+          -o GlobalKnownHostsFile=/dev/null
+          -o UserKnownHostsFile="{{ inventory_dir }}/{{ agentsview_host_keys }}"
+      hosts:
+        agentsview-browser:
+          ansible_host: 192.168.7.84
+          agentsview_host_keys: browser/known_hosts
+        agentsview-pilot:
+          ansible_host: 192.168.7.58
+          agentsview_host_keys: web/known_hosts

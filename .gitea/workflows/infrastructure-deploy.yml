@@ -60,6 +60,7 @@ jobs:
               ':(exclude)ansible-python-requirements.txt' \
               ':(exclude)services-pkgx-deploy.sh' \
               ':(exclude).gitea/workflows/services-deploy.yml' \
+              ':(exclude).gitea/workflows/agentsview-collectors.yml' \
               ':(exclude).gitea/tests/test_services_deploy.py' \
               ':(exclude).gitea/workflows/infrastructure-deploy.yml' \
               ':(exclude)infrastructure/proxmox-hosts/proxmox-main/tailnet-dns.md'; then

@@ -251,17 +251,38 @@ class SupervisorTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "invalid format"):
                     run.backup_activity()
 
-    def test_worker_scan_requires_exact_executable_and_task_marker(self):
+    def test_worker_scan_identifies_keyed_and_unkeyed_native_processes(self):
         args = {
             "101": [b"/var/packages/HyperBackup/target/bin/img_backup", b"-B", b"-k", b"20"],
-            "127": [b"synoimgbkptool", b"-k", b"14"],
+            "127": [b"synoimgbkptool", b"-k14"],
             "205": [b"synoimgbkptool", b"-k"],
             "297": [b"python3", b"img_backup", b"-k", b"14"],
             "305": [b"img_backup", b"-k", b"14x"],
+            "410": [b"img_backup", b"-w"],
+            "512": [b"img_backup", b"-k", b"14", b"-k20"],
         }
         with patch.object(Path, "iterdir", return_value=iter(Path("/proc") / pid for pid in args)), \
                 patch.object(run, "proc_args", side_effect=lambda path: args[path.name]):
-            self.assertEqual(run.backup_workers(), {"task_14": [127], "task_20": [101]})
+            self.assertEqual(run.backup_workers(), {
+                "task_14": [127], "task_20": [101], "unkeyed": [205, 305, 410, 512],
+            })
+
+    def test_unkeyed_worker_blocks_selective_admission_when_tasks_look_idle(self):
+        with tempfile.TemporaryDirectory() as root:
+            status = Path(root) / "backup.last"
+            status.write_text("[task_14]\nresult=done\n[task_20]\nresult=done\n")
+            with patch.object(run, "NATIVE_STATUS", status), \
+                    patch.object(run, "backup_workers", return_value={"unkeyed": [410]}):
+                activity = run.backup_activity()
+                self.assertEqual(activity, {"idle": False, "workers": {"unkeyed": [410]}, "nonterminal": {}})
+                self.assertEqual(run.active_backup(), [])
+                ops = FakeDSM()
+                with patch.object(ops, "backup_activity", side_effect=run.backup_activity), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    receipt = Path(root) / "last.json"
+                    self.assertEqual(run.run_selective(ops, receipt), 1)
+                self.assertEqual(json.loads(receipt.read_text())["status"], "preflight_failed")
+                self.assertEqual(ops.events, [])
 
     def test_busy_dry_run_reports_blockers_without_querying_docker(self):
         ops = FakeDSM("other_rotation")

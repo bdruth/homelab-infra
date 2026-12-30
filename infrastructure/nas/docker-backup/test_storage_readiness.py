@@ -106,6 +106,7 @@ class StorageReadinessTest(unittest.TestCase):
                 (2, "restic", b"/bin/restic\0version\0"),
                 (3, "synoimgbkptool", b"/pkgs/synoimgbkptool\0-r\0"),
                 (4, "img_backup", b"/pkgs/img_backup\0-B\0-k\x0018\0"),
+                (5, "img_backup", b"/pkgs/img_backup\0-B\0-k18\0"),
             ):
                 process = root / str(number)
                 process.mkdir()

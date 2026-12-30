@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "AgentsView Cowork collector",
+  "version": "1.0.3",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAl/vxDMgiDEmwoK0HDJNcdodCTgDps8pBl5YPVbDH4UxqT9DAC4XkiGFDr0TfdbTWv1FtVYjqJ3XvxT3OlDTp2tpaFXmVsylezPMlKk21I6+OMHPGvRwXLsnIDwPbc5PUjKGwHcB1ySlcaxUEseifwnM1K/WHCJmKUHbYO38QsJcDhlAp5CCVbEev2nacjObjfaISzJoYDY5MKDmc7yaome31LwKhwskj5JPMNf60eiN5NIoYd4gEoK50gJfoDQHEVDcTeAg6KYk1COPMw+6aH/r1BuMGujAcbdfUemdJCjLbeCXsgkCsimUgS7clk2oafuHiV8AhN70fmHgkRnI+PwIDAQAB",
+  "permissions": [
+    "alarms",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://claude.ai/*"
+  ],
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  }
+}

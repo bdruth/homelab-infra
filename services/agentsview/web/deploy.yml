@@ -1,0 +1,147 @@
+---
+# Use both services/inventory.yml (Pushover settings) and ../collectors.hosts.yml.
+- name: Enable browser-backed imports on the active AgentsView guest
+  hosts: agentsview-pilot
+  gather_facts: false
+  vars:
+    browser_address: "{{ hostvars['agentsview-browser'].ansible_host }}"
+    browser_logins:
+      - name: avchrome
+        identity: /home/browser/.ssh/avchrome
+        command: /usr/local/lib/agentsview-web/relay.py
+      - name: avcowork
+        identity: /var/lib/agentsview-cowork/id_ed25519
+        command: /usr/bin/rrsync -wo -no-del -munge /var/lib/avcowork
+  tasks:
+    - name: Verify pilot and local dependencies
+      ansible.builtin.shell: |
+        test "$(hostname -s)" = agentsview-pilot && mountpoint -q /data &&
+        test -x /usr/bin/rrsync && test -x /lib/systemd/systemd-socket-proxyd &&
+        systemctl is-active agentsview-pilot
+      changed_when: false
+      check_mode: false
+
+    - name: Derive public keys on the pinned browser VM as the desktop user
+      delegate_to: agentsview-browser
+      ansible.builtin.command:
+        argv: [runuser, -u, browser, --, ssh-keygen, -y, -P, "", -f, "{{ item.identity }}"]
+      loop: "{{ browser_logins }}"
+      register: browser_public_keys
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Require distinct Ed25519 public keys before replacing either login
+      ansible.builtin.assert:
+        that:
+          - item.stdout.split()[0] == 'ssh-ed25519'
+          - item.stdout.split()[1] is match('^[A-Za-z0-9+/]{68}$')
+          - browser_public_keys.results[0].stdout.split()[1] != browser_public_keys.results[1].stdout.split()[1]
+      loop: "{{ browser_public_keys.results }}"
+      no_log: true
+
+    - name: Create a group for read access to the Cowork inbox
+      ansible.builtin.group:
+        name: avweb
+        system: true
+
+    - name: Create restricted SSH identities with root-owned login directories
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        home: "/etc/agentsview/{{ item.name }}"
+        create_home: false
+        system: true
+        shell: /bin/sh
+        group: avweb
+      loop: "{{ browser_logins }}"
+
+    - name: Create protected directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+        owner: "{{ item.owner | default('root') }}"
+        group: "{{ item.group | default(item.owner | default('root')) }}"
+      loop:
+        - {path: /etc/agentsview/avchrome/.ssh, mode: "0755"}
+        - {path: /etc/agentsview/avcowork/.ssh, mode: "0755"}
+        - {path: /usr/local/lib/agentsview-web, mode: "0755"}
+        - {path: /var/lib/avcowork, owner: avcowork, group: avweb, mode: "0750"}
+        - {path: /var/lib/agentsview-web, owner: agentsview, mode: "0700"}
+        - {path: /data/.config, owner: agentsview, mode: "0700"}
+        - {path: /data/.config/Claude, owner: agentsview, mode: "0700"}
+        - {path: /data/.config/Claude/local-agent-mode-sessions, owner: agentsview, mode: "0700"}
+
+    - name: Install restricted relay and import controller
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/usr/local/lib/agentsview-web/{{ item }}"
+        mode: "0755"
+        owner: root
+        group: root
+      loop: [relay.py, sync.py]
+
+    - name: Install only fixed commands for the browser VM
+      ansible.builtin.copy:
+        content: |
+          restrict,from="{{ browser_address }}",command="{{ item.command }}" ssh-ed25519 {{ browser_public_keys.results[key_index].stdout.split()[1] }}
+        dest: "/etc/agentsview/{{ item.name }}/.ssh/authorized_keys"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ browser_logins }}"
+      loop_control:
+        index_var: key_index
+
+    - name: Verify the application and recipient before installing alert credentials
+      ansible.builtin.uri:
+        url: https://api.pushover.net/1/users/validate.json
+        method: POST
+        body_format: form-urlencoded
+        body:
+          token: "{{ hostvars['beelink-gti'].open_webui_watchdog_pushover_token }}"
+          user: "{{ hostvars['beelink-gti'].open_webui_watchdog_pushover_user }}"
+        follow_redirects: none
+      register: web_push_validation
+      failed_when: web_push_validation.json.status | default(0) != 1
+      no_log: true
+
+    - name: Install notification credentials privately
+      ansible.builtin.copy:
+        content: >-
+          {{ {'token': hostvars['beelink-gti'].open_webui_watchdog_pushover_token,
+              'user': hostvars['beelink-gti'].open_webui_watchdog_pushover_user} | to_json }}
+        dest: /etc/agentsview/web-push
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: Install socket and timer units
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - agentsview-browser.service
+        - agentsview-browser.socket
+        - agentsview-web.service
+        - agentsview-web.timer
+
+    - name: Start the local Chrome host on the existing daemon
+      ansible.builtin.command:
+        argv: [runuser, -u, agentsview, --, /usr/local/lib/agentsview-web/sync.py, --setup]
+        creates: /data/chrome/host.sock
+      tags: [enable]
+
+    - name: Enable the private relay and periodic sync
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        daemon_reload: true
+        enabled: true
+        state: started
+      loop: [agentsview-browser.socket, agentsview-web.timer]
+      tags: [enable]

@@ -119,6 +119,18 @@ timers. Run the candidate with `--no-sync` and verify authenticated search on
 loopback. Confirm both expected matches and an empty result for a known absent
 term after indexing.
 
+Compare the migrated database with the original checkpoint before replaying
+new transcripts. Check session, message, and saved annotation parity, and run
+SQLite `quick_check` on the migrated copy.
+
+For a read-only comparison, mount the stopped checkpoint volumes read-only.
+Bind-mount each database file read-only inside a separate writable scratch
+directory. Copy each persisted `-wal` file to its corresponding scratch
+directory. SQLite can then open both databases with `mode=ro` and create the
+derived shared-memory files in scratch. Budget space for each full WAL file
+plus the SQLite sidecars. Confirm that both schemas are readable before
+starting the comparison. Retain the original checkpoint files untouched.
+
 Keep the original guest and checkpoint available for rollback. Before changing
 the live route or version pin, verify that the candidate can catch up to the
 current transcript archive and serve the expected search results.

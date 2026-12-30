@@ -1,0 +1,12 @@
+[Unit]
+Description=Connect the restricted browser account to AgentsView native messaging
+After=agentsview-pilot.service
+
+[Service]
+User=agentsview
+ExecStart=/lib/systemd/systemd-socket-proxyd /data/chrome/host.sock
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
