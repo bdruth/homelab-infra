@@ -1,4 +1,4 @@
-"""Select the notification-only deployment for an exact Pushover credential change."""
+"""Select the infrastructure deployment scope from a verified push range."""
 
 import re
 import subprocess
@@ -15,6 +15,19 @@ CREDENTIAL_FILES = {
     ),
 }
 ENCRYPTED_HEADER = b"\x00GITCRYPT\x00"
+DNS_ROOTS = (b"infrastructure/dns/", b"services/dnsdist/", b"services/pihole/")
+DNS_SUPPORT_FILES = {
+    b".gitea/tests/test_dns_health_check.py",
+    b".gitea/tests/test_pihole_deployment.py",
+    b".gitea/workflows/dns-deployment-checks.yml",
+    b"deploy.sh",
+    b"infrastructure/pihole-deployment-mode.py",
+}
+COLLECTION_FILES = {b"requirements.yml", b".gitea/ansible-collections.lock"}
+AWS_COLLECTION = re.compile(
+    rb'^  - name: amazon\.aws\n    version: "==[0-9]+\.[0-9]+\.[0-9]+"$',
+    re.MULTILINE,
+)
 
 
 def git(*args, input_bytes=None):
@@ -46,6 +59,18 @@ def masked_file(commit, path):
     return mask_credentials(contents, *CREDENTIAL_FILES[path])
 
 
+def only_aws_collection_changed(before, head):
+    """Allow the Pi-hole collection bump when other requirements are identical."""
+    try:
+        old = git("show", before + ":requirements.yml")
+        new = git("show", head + ":requirements.yml")
+    except subprocess.CalledProcessError:
+        return False
+    old_masked, old_count = AWS_COLLECTION.subn(b"<AWS_COLLECTION>", old)
+    new_masked, new_count = AWS_COLLECTION.subn(b"<AWS_COLLECTION>", new)
+    return old != new and old_count == new_count == 1 and old_masked == new_masked
+
+
 def deployment_mode(before):
     if not re.fullmatch(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?", before):
         raise ValueError("The deployment base is not a commit ID.")
@@ -55,13 +80,19 @@ def deployment_mode(before):
     git("merge-base", "--is-ancestor", before, head)
     changed = set(git("diff", "--no-renames", "--name-only", "-z", before, head).split(b"\0"))
     changed.discard(b"")
-    if PIHOLE_VARS not in changed or not changed <= CREDENTIAL_FILES.keys():
-        return "full"
-    for path in sorted(changed):
-        previous = masked_file(before, path)
-        if previous is None or previous != masked_file(head, path):
-            return "full"
-    return "pihole-backup-notification"
+    if PIHOLE_VARS in changed and changed <= CREDENTIAL_FILES.keys():
+        for path in sorted(changed):
+            previous = masked_file(before, path)
+            if previous is None or previous != masked_file(head, path):
+                break
+        else:
+            return "pihole-backup-notification"
+    dns_files = {path for path in changed if path.startswith(DNS_ROOTS)}
+    support_files = changed - dns_files
+    if dns_files and support_files <= (DNS_SUPPORT_FILES | COLLECTION_FILES):
+        if not support_files & COLLECTION_FILES or only_aws_collection_changed(before, head):
+            return "dns-only"
+    return "full"
 
 
 if __name__ == "__main__":

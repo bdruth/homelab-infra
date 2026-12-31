@@ -1,4 +1,4 @@
-"""Test the Pi-hole deployment selector with encrypted Git fixtures."""
+"""Test the infrastructure deployment selector with encrypted Git fixtures."""
 
 from pathlib import Path
 import subprocess
@@ -20,7 +20,11 @@ class PiholeDeploymentTest(unittest.TestCase):
         self.repo = Path(scratch.name)
         self.git("init", "-q")
         self.git("crypt", "init")
-        self.write(".gitattributes", "*.yml filter=git-crypt diff=git-crypt\n")
+        self.write(
+            ".gitattributes",
+            "services/**/*.yml filter=git-crypt diff=git-crypt\n",
+        )
+        self.write("requirements.yml", self.requirements("10.1.0"))
         for path in (PIHOLE, NUT):
             self.write(path, self.credentials("a"))
         self.write(INVENTORY, self.inventory("a"))
@@ -61,6 +65,14 @@ class PiholeDeploymentTest(unittest.TestCase):
             f"      open_webui_watchdog_pushover_user: {'z' * 30}\n"
         )
 
+    @staticmethod
+    def requirements(aws_version, utils_version="6.0.0"):
+        return (
+            "---\ncollections:\n"
+            f'  - name: amazon.aws\n    version: "=={aws_version}"\n'
+            f'  - name: ansible.utils\n    version: "=={utils_version}"\n'
+        )
+
     def test_pihole_token_rotation(self):
         self.write(PIHOLE, self.credentials("b"))
         self.assertEqual(self.classify(), "pihole-backup-notification")
@@ -71,22 +83,56 @@ class PiholeDeploymentTest(unittest.TestCase):
         self.write(INVENTORY, self.inventory("b"))
         self.assertEqual(self.classify(), "pihole-backup-notification")
 
-    def test_additional_pihole_setting_requires_full_deployment(self):
+    def test_additional_pihole_setting_requires_dns_deployment(self):
         self.write(PIHOLE, self.credentials("b") + "s3_api_host_ip: 192.0.2.1\n")
-        self.assertEqual(self.classify(), "full")
+        self.assertEqual(self.classify(), "dns-only")
 
     def test_other_inventory_setting_requires_full_deployment(self):
         self.write(PIHOLE, self.credentials("b"))
         self.write(INVENTORY, self.inventory("b") + "      ansible_user: root\n")
         self.assertEqual(self.classify(), "full")
 
-    def test_dns_role_change_requires_full_deployment(self):
+    def test_dns_role_change_requires_dns_deployment(self):
         self.write(PIHOLE, self.credentials("b"))
         self.write("services/dnsdist/template", "changed")
+        self.assertEqual(self.classify(), "dns-only")
+
+    def test_unknown_credential_syntax_requires_dns_deployment(self):
+        self.write(PIHOLE, self.credentials("short"))
+        self.assertEqual(self.classify(), "dns-only")
+
+    def test_combined_dns_changes_and_aws_collection_pin(self):
+        self.write("infrastructure/dns/dns-ha/main.tf", "changed")
+        self.write("services/pihole/backup.sh.j2", "changed")
+        self.write(".gitea/workflows/dns-deployment-checks.yml", "changed")
+        self.write("requirements.yml", self.requirements("12.2.0"))
+        self.write(".gitea/ansible-collections.lock", "updated")
+        self.assertEqual(self.classify(), "dns-only")
+
+    def test_other_collection_change_preserves_full_deployment(self):
+        self.write("services/dnsdist/template", "changed")
+        self.write("requirements.yml", self.requirements("12.2.0", "7.0.0"))
+        self.write(".gitea/ansible-collections.lock", "updated")
         self.assertEqual(self.classify(), "full")
 
-    def test_unknown_credential_syntax_requires_full_deployment(self):
-        self.write(PIHOLE, self.credentials("short"))
+    def test_shared_module_preserves_full_deployment(self):
+        self.write("services/dnsdist/template", "changed")
+        self.write("infrastructure/modules/shared.tf", "changed")
+        self.assertEqual(self.classify(), "full")
+
+    def test_unrelated_stack_preserves_full_deployment(self):
+        self.write("services/pihole/backup.sh.j2", "changed")
+        self.write("infrastructure/wakapi/main.tf", "changed")
+        self.assertEqual(self.classify(), "full")
+
+    def test_similar_service_name_preserves_full_deployment(self):
+        self.write("services/pihole/backup.sh.j2", "changed")
+        self.write("services/dnsdist-extra/template", "changed")
+        self.assertEqual(self.classify(), "full")
+
+    def test_support_files_alone_do_not_select_dns(self):
+        self.write("deploy.sh", "changed")
+        self.write("requirements.yml", self.requirements("12.2.0"))
         self.assertEqual(self.classify(), "full")
 
     def test_unrelated_credential_change_is_not_pihole_only(self):

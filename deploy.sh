@@ -15,7 +15,7 @@ fi
 if [[ $# == 1 && $1 == --locked-collections ]]; then
   "${SCRIPT_DIR}"/setup-ansible.sh --python-only
   "${SCRIPT_DIR}"/.gitea/install-ansible-collections.sh
-elif [[ "$mode" == full ]]; then
+elif [[ "$mode" != pihole-backup-notification ]]; then
   "${SCRIPT_DIR}"/setup-ansible.sh
 fi
 
@@ -92,6 +92,9 @@ test_dns "$dns_ha_2_ip" "api.github.com"
 # and the VIP is the address every client is pointed at.
 dns_vip=$(tofu output -raw dns_vip | tail -n 1)
 test_dns "$dns_vip" "api.github.com"
+if [[ "$mode" == dns-only ]]; then
+  exit 0
+fi
 
 # The Matterbridge playbook checks the existing profile before provisioning.
 cd "${SCRIPT_DIR}/infrastructure/matterbridge"
