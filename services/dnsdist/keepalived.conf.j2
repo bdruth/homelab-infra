@@ -22,12 +22,10 @@ vrrp_script chk_dnsdist {
     timeout 3
     fall 2
     rise 2
-    ! weight, not a binary fault: on failure this node's priority drops rather
-    ! than the VIP being released outright. If BOTH nodes are unhealthy -- an
-    ! upstream outage rather than a node problem -- the current master keeps
-    ! the VIP. Releasing it would turn "DNS answering badly" into "nothing
-    ! listening on the VIP at all", which is strictly worse for clients.
-    weight -60
+    ! nopreempt ignores a lower-priority master. Enter FAULT to release both
+    ! VIPs after the script confirms that the peer can answer queries.
+    ! The script stays successful during a shared outage, retaining the VIPs.
+    weight 0
 }
 
 vrrp_instance DNS {

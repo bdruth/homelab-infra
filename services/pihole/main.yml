@@ -8,12 +8,16 @@
     setup_vars_path: /etc/pihole/setupVars.conf
     web_password: "{{ lookup('env', 'PIHOLE_WEB_PASSWORD_HASH') }}"
     aws_config_path: /root/.aws/config
+    pihole_awscli_version: "2.44.10"
+    pihole_awscli_sha256: "63c906355a263ac275dad2bc812e2c22652822575b72ee521c3771a6b7c15765"
     install_backup_crontab: false
     pihole_backup_notification_path: /root/.pihole-backup-notification
     pihole_component_repositories:
       CORE_VERSION: pi-hole
       WEB_VERSION: web
       FTL_VERSION: FTL
+    pihole_teleporter_sdk_path: /opt/pihole-teleporter-sdk
+    pihole_teleporter_sdk_requirements: /root/pi-hole-teleporter-sdk-requirements.txt
     pihole_min_free_mb: 1024
     # Reclaim pihole-FTL.db free pages once they pass this size.
     pihole_ftl_db_vacuum_threshold_mb: 512
@@ -123,6 +127,7 @@
         pkg:
           - curl
           - python3-pip
+          - python3-venv
           - python3-boto3
           - python3-packaging
         state: present
@@ -521,7 +526,31 @@
         marker: "{mark} s3_api_host"
         block: "{{ s3_api_host_ip }} {{ s3_api_host_name }}"
 
+    - name: Copy the pinned Teleporter SDK requirements
+      ansible.builtin.copy:
+        src: teleporter-sdk-requirements.txt
+        dest: "{{ pihole_teleporter_sdk_requirements }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the Teleporter SDK in its own environment
+      ansible.builtin.pip:
+        virtualenv: "{{ pihole_teleporter_sdk_path }}"
+        virtualenv_command: /usr/bin/python3 -m venv
+        requirements: "{{ pihole_teleporter_sdk_requirements }}"
+        extra_args: "--require-hashes --only-binary=:all: --no-cache-dir --disable-pip-version-check"
+      when: not ansible_check_mode
+
+    - name: Check for the Teleporter SDK interpreter
+      ansible.builtin.stat:
+        path: "{{ pihole_teleporter_sdk_path }}/bin/python"
+      register: pihole_teleporter_sdk_interpreter
+
     - name: Copy the Pi-hole Teleporter ZIP to the peer
+      vars:
+        ansible_python_interpreter: "{{ pihole_teleporter_sdk_path }}/bin/python"
+      when: not ansible_check_mode or pihole_teleporter_sdk_interpreter.stat.exists
       amazon.aws.s3_object:
         aws_access_key: "{{ lookup('env', 'AWS_ACCESS_KEY_ID') }}"
         aws_secret_key: "{{ lookup('env', 'AWS_SECRET_ACCESS_KEY') }}"
@@ -551,17 +580,59 @@
         dest: "/usr/bin/jd"
         mode: "0755"
 
-    - name: Download awscliv2
-      ansible.builtin.get_url:
-        url: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
-        dest: "/root/awscliv2.zip"
-        mode: "0644"
-      when: not ansible_check_mode
-      notify:
-        - Extract awscli
-        - Install awscli
-        - Cleanup awscli installation files
-        - Cleanup old awscli versions
+    - name: Read the managed AWS CLI version
+      ansible.builtin.command: /usr/bin/aws --version
+      register: pihole_awscli_installed
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Install the pinned AWS CLI for configuration backups
+      when:
+        - not ansible_check_mode
+        - (pihole_awscli_installed.stdout.split() | first | default('')) != 'aws-cli/' ~ pihole_awscli_version
+      block:
+        - name: Create a private AWS CLI staging directory
+          ansible.builtin.tempfile:
+            state: directory
+            path: /root
+            prefix: pihole-awscli.
+          register: pihole_awscli_staging
+
+        - name: Download and verify the AWS CLI installer
+          ansible.builtin.get_url:
+            url: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-{{ pihole_awscli_version }}.zip"
+            checksum: "sha256:{{ pihole_awscli_sha256 }}"
+            dest: "{{ pihole_awscli_staging.path }}/awscliv2.zip"
+            mode: "0600"
+
+        - name: Extract the verified AWS CLI installer
+          ansible.builtin.unarchive:
+            src: "{{ pihole_awscli_staging.path }}/awscliv2.zip"
+            dest: "{{ pihole_awscli_staging.path }}"
+            remote_src: true
+
+        # Keep the previously installed version available for rollback.
+        - name: Update the managed AWS CLI
+          ansible.builtin.command: ./aws/install --bin-dir /usr/bin --install-dir /usr/aws-cli --update
+          args:
+            chdir: "{{ pihole_awscli_staging.path }}"
+          changed_when: true
+
+        - name: Verify the AWS CLI used by the backup script
+          ansible.builtin.command: /usr/bin/aws --version
+          register: pihole_awscli_updated
+          changed_when: false
+          failed_when: >-
+            pihole_awscli_updated.rc != 0 or
+            (pihole_awscli_updated.stdout.split() | first | default('')) != 'aws-cli/' ~ pihole_awscli_version
+
+      always:
+        - name: Remove temporary AWS CLI installer files
+          ansible.builtin.file:
+            path: "{{ pihole_awscli_staging.path }}"
+            state: absent
+          when: pihole_awscli_staging.path is defined
 
     - name: Install ~/.aws/config
       ansible.builtin.template:
@@ -631,37 +702,3 @@
       when: not (install_backup_crontab | bool)
       no_log: true
       diff: false
-
-  handlers:
-    - name: Extract awscli
-      ansible.builtin.unarchive:
-        src: "/root/awscliv2.zip"
-        dest: "/root"
-        remote_src: true
-
-    - name: Install awscli
-      ansible.builtin.command: ./aws/install --bin-dir /usr/bin --install-dir /usr/aws-cli --update
-      args:
-        chdir: /root
-      changed_when: true
-
-    - name: Cleanup awscli installation files
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: absent
-      loop:
-        - /root/aws
-        - /root/awscliv2.zip
-
-    - name: Cleanup old awscli versions
-      ansible.builtin.shell: |
-        set -o pipefail
-        current_version_name=$(basename "$(readlink -f /usr/aws-cli/v2/current)")
-        for dir in /usr/aws-cli/v2/*; do
-          if [[ -d "$dir" && "$(basename "$dir")" != "current" && "$(basename "$dir")" != "$current_version_name" ]]; then
-            rm -rf "$dir"
-          fi
-        done
-      args:
-        executable: /usr/bin/bash
-      changed_when: true
