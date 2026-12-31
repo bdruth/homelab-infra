@@ -31,6 +31,16 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
+## Inspecting Protected Configuration
+
+An unlocked `git-crypt` worktree exposes plaintext to ordinary file reads. Use
+`git check-attr filter -- <path>` to identify encrypted inventory and variable files.
+
+- Parse protected files locally and return only the specific non-secret fields requested.
+- Use field presence, equality checks, or issuer status when verifying credentials. Keep values out of tool output,
+  command arguments, diffs, and issue comments.
+- Apply the same output filters to decrypted logs, rendered configuration, and historical Git blobs.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
