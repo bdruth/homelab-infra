@@ -72,6 +72,7 @@ jobs:
         run: >-
           python3 .gitea/tests/test_services_deploy.py
           ServicesDeploymentTest.test_infrastructure_bootstrap_change_runs_verification_only
+          ServicesDeploymentTest.test_dns_pkgx_preserves_only_the_callers_remote_python
       - name: Test Tailnet DNS saved plans
         working-directory: infrastructure/dns/dns-ha/tailnet
         run: python3 -m unittest -v test_check_route

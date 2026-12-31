@@ -8,4 +8,10 @@ if [[ $# == 1 && $1 == --check-toolchain ]]; then
   '
 fi
 
-exec "${toolchain[@]}" ./deploy.sh "$@"
+# pkgx supplies its controller Python path. Keep Ansible's remote discovery
+# unless the caller explicitly configured an interpreter before pkgx ran.
+remote_python=(env -u ANSIBLE_PYTHON_INTERPRETER)
+if [[ ${ANSIBLE_PYTHON_INTERPRETER+x} ]]; then
+  remote_python=(env "ANSIBLE_PYTHON_INTERPRETER=$ANSIBLE_PYTHON_INTERPRETER")
+fi
+exec "${toolchain[@]}" "${remote_python[@]}" ./deploy.sh "$@"
