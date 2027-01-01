@@ -85,13 +85,16 @@ def examine(server, expected, checkpoint):
                          f"extra={len(observed.keys() - expected.keys())}, changed={changed}")
 
     verified = total = 0
-    for (bucket, key, version), ((kind, _, size, etag), checksum) in expected.items():
+    for (bucket, key, version), ((kind, latest, size, etag), checksum) in expected.items():
         if kind == "DeleteMarker":
             continue
         checkpoint()
         request = {"Bucket": bucket, "Key": key}
         if version is not None:
             request["VersionId"] = version
+        elif not latest:
+            # Omitting VersionId reads the current object, which may be a delete marker.
+            request["VersionId"] = "null"
         response = server.get_object(**request)
         with response["Body"] as stream:
             response_version = identity(bucket, key, response.get("VersionId"))[2]
