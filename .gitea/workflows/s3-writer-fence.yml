@@ -38,6 +38,6 @@ jobs:
       - name: Test the NAS backup supervisor
         working-directory: infrastructure/nas/docker-backup
         run: python3 -m unittest -v test_supervisor
-      - name: Test Gmail backup startup scheduling
+      - name: Test Gmail backup scheduling and verification
         working-directory: infrastructure/nas/docker-backup/gmail
-        run: python3 -m unittest -v test_hold
+        run: python3 -m unittest -v test_hold test_verify_slot
