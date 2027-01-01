@@ -14,8 +14,48 @@ remote=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15
   -o UserKnownHostsFile=/etc/pve/nodes/proxmox-main/ssh_known_hosts
   -o GlobalKnownHostsFile=/dev/null root@192.168.7.139)
 
+check_capacity() {
+  "${remote[@]}" "/bin/bash -s -- $disk $dest" <<'CAPACITY'
+set -euo pipefail
+disk=$1
+dest=$2
+reserve=$((64 * 1024 ** 3))
+mountpoint -q "$disk"
+available=$(df -B1 --output=avail -- "$disk" | awk 'NR == 2 {print $1}')
+[[ "$available" =~ ^[0-9]+$ ]]
+largest=0
+if [[ -d "$dest" ]]; then
+  largest=$(find "$dest" -maxdepth 1 -type f -name 'vzdump-lxc-104-*.tar.zst' -printf '%s\n' |
+    awk '$1 > max {max = $1} END {printf "%.0f\n", max}')
+fi
+if (( available < reserve + largest )); then
+  printf 'WARNING: CT104 backup disk has %s free bytes, below the %s-byte reserve plus %s bytes for another archive.\n' \
+    "$available" "$reserve" "$largest" >&2
+elif (( largest == 0 )); then
+  printf 'WARNING: No retained CT104 archive is available to estimate backup size.\n' >&2
+fi
+printf 'CT104 capacity check: available_bytes=%s reserve_bytes=%s largest_archive_bytes=%s\n' \
+  "$available" "$reserve" "$largest"
+CAPACITY
+}
+
+case "${1:-}" in
+  --capacity-only)
+    [[ $# == 1 ]] || exit 2
+    check_capacity
+    exit
+    ;;
+  "")
+    [[ $# == 0 ]] || exit 2
+    ;;
+  *) exit 2 ;;
+esac
+
 # Refuse to write if the backup disk is not mounted, so the root disk cannot fill.
 "${remote[@]}" "mountpoint -q $disk && install -d -m 0700 $dest" </dev/null
+if ! check_capacity; then
+  echo 'WARNING: CT104 backup disk capacity could not be measured.' >&2
+fi
 
 stamp=$(date +%Y%m%d-%H%M%S)
 id=104

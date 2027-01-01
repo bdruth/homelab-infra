@@ -22,6 +22,14 @@ received file before keeping it, and vzdump failures notify through the Proxmox
 notification system. A failure of the later remote verification step does not
 notify.
 
+Before sending CT104's archive, the sender compares destination free space against
+the shared 64 GiB reserve plus the largest retained CT104 archive. It logs a
+warning in the backup service journal if the estimate crosses the reserve.
+The estimate does not account for archive growth or concurrent writes. The
+warning preserves the scheduled backup and its retention policy. Run
+`agentsview-backup --capacity-only` to check the estimate without starting a
+backup.
+
 History: homelab-infra-ar5 (DNS standby move), homelab-infra-vlf (CT104).
 
 ## Kernel crash evidence
