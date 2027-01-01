@@ -120,7 +120,7 @@ def profile(proof_dir, handoff, window):
     if handoff is None:
         if OVERRIDE.exists() or OVERRIDE.is_symlink():
             raise SlotError("unexpected_compose_override")
-        return "ordinary_incumbent", images, {}
+        return "ordinary_incumbent", images, {}, None
 
     checked_manifest(handoff, "HELD.SHA256SUMS")
     checked_manifest(handoff, "ACTIVATION.SHA256SUMS")
@@ -156,7 +156,8 @@ def profile(proof_dir, handoff, window):
             for started in generation.values()
         ):
             raise SlotError("invalid_verified_handoff_generation")
-    return label, images, generation
+    scheduler = handoff if prepared.get("per_seat_persistent_state") is True else None
+    return label, images, generation, scheduler
 
 
 def inspect(seat):
@@ -167,12 +168,32 @@ def inspect(seat):
     ).split()
 
 
-def read_seat(seat, image, window, observed, expected_generation=None):
+def verify_scheduler_mounts(seat, scheduler):
+    entrypoint, mounts = json.loads(subprocess.check_output(
+        [DOCKER, "inspect", "--format", "[{{json .Config.Entrypoint}},{{json .Mounts}}]", seat],
+        text=True, stderr=subprocess.PIPE, timeout=10,
+    ))
+    expected = {
+        "/cutover/scheduled-entrypoint.sh": (str(scheduler / "scheduled-entrypoint.sh"), False),
+        "/cutover/claim-regular-slot.sh": (str(scheduler / "claim-regular-slot.sh"), False),
+        "/cutover/schedule": (str(scheduler / "state" / seat), True),
+    }
+    active = {mount["Destination"]: (mount["Source"], mount["RW"])
+              for mount in mounts if mount["Destination"] in expected and mount["Type"] == "bind"}
+    if entrypoint != ["/bin/bash", "/cutover/scheduled-entrypoint.sh"] or active != expected:
+        raise SlotError("persistent_scheduler_mounts_do_not_match_handoff")
+
+
+def read_seat(seat, image, window, observed, expected_generation=None, *, scheduler=None):
     before = inspect(seat)
     identifier, state, started, restarts, actual_image = before
     if state != "running" or restarts != "0" or actual_image != image:
         raise SlotError("unexpected_container_state")
-    if expected_generation is not None and started != expected_generation:
+    if scheduler is not None:
+        verify_scheduler_mounts(seat, scheduler)
+        if expected_generation and datetime.fromisoformat(started) < datetime.fromisoformat(expected_generation):
+            raise SlotError("container_predates_verified_handoff")
+    elif expected_generation is not None and started != expected_generation:
         raise SlotError("container_differs_from_verified_handoff")
     if datetime.fromisoformat(started) > window.slot:
         raise SlotError("selected_slot_predates_current_container_generation")
@@ -185,7 +206,13 @@ def read_seat(seat, image, window, observed, expected_generation=None):
     )
     if inspect(seat) != before:
         raise SlotError("container_changed_during_observation")
-    return evaluate((result.stdout + "\n" + result.stderr).splitlines(), window, observed)
+    verdict = evaluate((result.stdout + "\n" + result.stderr).splitlines(), window, observed)
+    if scheduler is not None and verdict["state"] == "verified":
+        day = window.slot.astimezone(LOCAL).date().isoformat()
+        claim = scheduler / "state" / seat / day
+        if not claim.is_dir() or claim.is_symlink():
+            raise SlotError("persistent_slot_claim_missing")
+    return verdict
 
 
 def main():
@@ -197,11 +224,13 @@ def main():
     observed = datetime.now(timezone.utc)
     try:
         window = window_for(args.date)
-        name, images, generation = profile(args.proof_dir, args.handoff, window)
+        name, images, generation, scheduler = profile(args.proof_dir, args.handoff, window)
         results = {}
         for seat in SEATS:
             try:
-                results[seat] = read_seat(seat, images[seat], window, observed, generation.get(seat))
+                results[seat] = read_seat(
+                    seat, images[seat], window, observed, generation.get(seat), scheduler=scheduler,
+                )
             except SlotError as error:
                 results[seat] = {"state": "failed", "reason": str(error)}
         states = {result["state"] for result in results.values()}

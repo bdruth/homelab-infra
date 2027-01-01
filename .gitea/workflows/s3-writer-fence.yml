@@ -41,3 +41,6 @@ jobs:
       - name: Test Gmail backup scheduling and verification
         working-directory: infrastructure/nas/docker-backup/gmail
         run: python3 -m unittest -v test_hold test_verify_slot
+      - name: Test Gmail backup restart scheduling
+        working-directory: infrastructure/nas/docker-backup/gmail
+        run: python3 -m unittest -v test_restart_schedule
