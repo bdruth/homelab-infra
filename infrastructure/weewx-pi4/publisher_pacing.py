@@ -1,12 +1,47 @@
 """Keep external WeeWX publisher intervals across engine reinitialization."""
 
 from contextlib import closing
+from pathlib import Path
 import sqlite3
+import time
 
-from weewx.restx import AbortedPost, StdAWEKAS, StdStationRegistry
+from weewx.restx import AbortedPost, FailedPost, StdAWEKAS, StdStationRegistry
 
 
 STATE_PATH = "/var/lib/weewx/publisher-pacing.sqlite3"
+BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+AWEKAS_MIN_SECONDS = 300
+# Leave time for the request within WeeWX's 20-second publisher shutdown join.
+AWEKAS_MAX_WAIT_SECONDS = 8
+
+
+def boot_seconds():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def claim_awekas_request(state_path, boot_id, interval):
+    """Return seconds until eligible, or atomically reserve the request."""
+    with closing(sqlite3.connect(state_path, timeout=1)) as database, database:
+        database.execute("BEGIN IMMEDIATE")
+        database.execute(
+            "CREATE TABLE IF NOT EXISTS awekas_request_pacing "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), boot_id TEXT NOT NULL, "
+            "started REAL NOT NULL)"
+        )
+        previous = database.execute(
+            "SELECT boot_id, started FROM awekas_request_pacing WHERE id = 1"
+        ).fetchone()
+        now = boot_seconds()
+        # A request from a previous boot could have occurred just before reboot.
+        earliest = previous[1] + interval if previous and previous[0] == boot_id else interval
+        if now < earliest:
+            return earliest - now
+        database.execute(
+            "INSERT INTO awekas_request_pacing VALUES (1, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET boot_id = excluded.boot_id, started = excluded.started",
+            (boot_id, now),
+        )
+        return 0.0
 
 
 def reserve_post(state_path, publisher, archive_time, interval):
@@ -62,7 +97,31 @@ class RememberPublisherSchedule:
 
 
 class PacedAWEKAS(RememberPublisherSchedule, StdAWEKAS):
-    """Keep the configured AWEKAS interval."""
+    """Pace both AWEKAS archive selection and actual request starts."""
+
+    def __init__(self, engine, config_dict):
+        super().__init__(engine, config_dict)
+        thread = getattr(self, "archive_thread", None)
+        if thread is None:
+            return
+        request_post = thread.post_request
+        interval = max(AWEKAS_MIN_SECONDS, thread.post_interval or 0)
+
+        def paced_request(request, data=None):
+            deadline = boot_seconds() + AWEKAS_MAX_WAIT_SECONDS
+            try:
+                boot_id = BOOT_ID_PATH.read_text().strip()
+                if not boot_id:
+                    raise OSError("Boot identity is unavailable")
+                while wait := claim_awekas_request(self.state_path, boot_id, interval):
+                    if boot_seconds() + wait > deadline:
+                        raise FailedPost("AWEKAS request deferred by minimum request spacing")
+                    time.sleep(wait)
+            except (OSError, sqlite3.Error) as error:
+                raise FailedPost("Could not record the AWEKAS request schedule") from error
+            return request_post(request, data)
+
+        thread.post_request = paced_request
 
 
 class PacedStationRegistry(RememberPublisherSchedule, StdStationRegistry):
