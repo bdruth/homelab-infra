@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 import unittest
+from pathlib import Path
+import tempfile
 from unittest.mock import patch
 
 import verify_slot
@@ -105,6 +107,30 @@ class TestBackupSlot(unittest.TestCase):
         inspect.return_value = ["id", "running", "2026-12-30T06:31:00Z", "0", "image"]
         with self.assertRaisesRegex(verify_slot.SlotError, "container_differs_from_verified_handoff"):
             verify_slot.read_seat("gyb", "image", self.window, self.slot, "2026-12-30T06:30:00Z")
+
+
+    @patch("verify_slot.verify_scheduler_mounts")
+    @patch("verify_slot.subprocess.run")
+    @patch("verify_slot.inspect")
+    def test_expected_midnight_restart_keeps_persistent_schedule(self, inspect, run, mounts):
+        inspect.return_value = ["id", "running", "2026-12-30T06:40:00Z", "0", "image"]
+        run.return_value.stdout = "\n".join(self.normal(self.slot))
+        run.return_value.stderr = ""
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        claim = directory / "state" / "gyb" / "2026-12-30"
+        observed = self.slot + timedelta(minutes=17)
+        parameters = ("gyb", "image", self.window, observed, "2026-12-30T03:10:00Z")
+        with self.assertRaisesRegex(verify_slot.SlotError, "persistent_slot_claim_missing"):
+            verify_slot.read_seat(*parameters, scheduler=directory)
+        claim.mkdir(parents=True)
+        self.assertEqual(verify_slot.read_seat(*parameters, scheduler=directory)["state"], "verified")
+        mounts.assert_called_with("gyb", directory)
+
+    @patch("verify_slot.subprocess.check_output")
+    def test_wrong_store_bind_cannot_validate_persistent_schedule(self, inspect):
+        inspect.return_value = '[["/bin/bash","/cutover/scheduled-entrypoint.sh"],[]]'
+        with self.assertRaisesRegex(verify_slot.SlotError, "persistent_scheduler_mounts_do_not_match_handoff"):
+            verify_slot.verify_scheduler_mounts("gyb", Path("/fixture"))
 
 
 if __name__ == "__main__":
