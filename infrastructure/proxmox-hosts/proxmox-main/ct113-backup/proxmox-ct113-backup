@@ -1,0 +1,170 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+[[ $(hostname) == proxmox-main ]]
+[[ $(id -u) == 0 ]]
+spare=/mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
+mnt_id=$(findmnt -rn -o UUID --mountpoint "$spare")
+[[ $mnt_id == f39ac8b4-7319-42ec-b12e-dd3d4d98a85f ]]
+minimum_available_bytes=90194313216
+if ! available_bytes=$(df -B1 --output=avail "$spare" | awk 'NR==2 {print $1}') ||
+   [[ ! $available_bytes =~ ^(0|[1-9][0-9]*)$ ]]; then
+    printf '%s\n' 'CT113 backup capacity unavailable: could not measure destination space' >&2
+    exit 1
+fi
+if [[ $available_bytes -lt $minimum_available_bytes ]]; then
+    printf 'CT113 backup capacity refused: available_bytes=%s minimum_bytes=%s\n' \
+        "$available_bytes" "$minimum_available_bytes" >&2
+    exit 1
+fi
+printf 'CT113 backup capacity passed: available_bytes=%s minimum_bytes=%s\n' \
+    "$available_bytes" "$minimum_available_bytes"
+[[ $(pvesm path local:113/vm-113-disk-0.raw) == /var/lib/vz/images/113/vm-113-disk-0.raw ]]
+[[ $(findmnt -no SOURCE -T /var/lib/vz/images/113/vm-113-disk-0.raw) == /dev/mapper/proxmox--main--vg-var ]]
+vgs --noheadings --units b --nosuffix -o vg_free proxmox-main-vg |
+    awk '$1>=8589934592 {ok=1} END {exit !ok}'
+[[ $(cat /proc/pressure/io | awk '/^full / {split($2,a,"=");print int(a[2])}') -lt 3 ]]
+! lvs --noheadings -o origin proxmox-main-vg | grep -Eq '^[[:space:]]*var[[:space:]]*$'
+[[ $(stat -Lc '%s' /var/lib/vz/images/113/vm-113-disk-0.raw) == 4294967296 ]]
+pct status 113 | grep -Fxq 'status: running'
+pvecm status | grep -Eq '^Quorate:[[:space:]]+Yes'
+! pct config 113 | grep -Eq '^(mp[0-9]+|hookscript|lock|lxc.mount.entry):'
+case "$(stat -c '%u' "$spare")" in 0) ;; *) exit 1 ;; esac
+destination="$spare/.ct113-scheduled"
+[[ $(stat -c '%F:%a:%u:%g' "$destination") == 'directory:700:0:0' ]]
+[[ $(realpath -e "$destination") == "$destination" ]]
+receipt=$(mktemp -d "$destination/.pending.XXXXXXXX")
+root=$(mktemp -d /run/ct113-snapshot.XXXXXXXX)
+name=ct113_backup_${root##*.}
+device=/dev/proxmox-main-vg/$name
+printf 'Working directory %s\n' "$receipt"
+copy=
+meter=
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    if [[ -n $copy ]]; then kill "$copy" 2>/dev/null || true; wait "$copy" 2>/dev/null || true; fi
+    if [[ -n $meter ]]; then kill "$meter" 2>/dev/null || true; wait "$meter" 2>/dev/null || true; fi
+    if mountpoint -q "$root"; then umount "$root" || rc=1; fi
+    if lvs "$device" 9>&- >/dev/null 2>&1; then
+        local attrs
+        attrs=$(lvs --noheadings -o origin,lv_tags "$device" 9>&- | xargs)
+        if [[ $attrs == 'var homelab_ct113_capture' ]]; then
+            lvremove -y "$device" 9>&- >> "$receipt/lvm.log" 2>&1 || rc=1
+        else
+            printf 'Snapshot cleanup identity mismatch %s\n' "$device" >&2
+            rc=1
+        fi
+    fi
+    rmdir "$root" || rc=1
+    if [[ $receipt == "$destination"/.pending.* && -d $receipt ]]; then
+        if [[ $rc != 0 && -f $receipt/lvm.log ]]; then tail -12 "$receipt/lvm.log" >&2; fi
+        rm -rf -- "$receipt" || rc=1
+    fi
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+exec 9>/run/lock/homelab-ct113-capture.lock
+flock -n 9
+cp -f /etc/pve/lxc/113.conf "$receipt/113.conf"
+chmod 0600 "$receipt/113.conf"
+ct_pid() { lxc-info -n 113 -pH; }
+dns_state() {
+    for service in dnsdist keepalived tailscaled; do
+        timeout 4 pct exec 113 -- systemctl show "$service" -p InvocationID -p ActiveState
+    done
+}
+ct_pid > "$receipt/pid.before"
+[[ $(cat "$receipt/pid.before") =~ ^[1-9][0-9]*$ ]]
+dns_state > "$receipt/services.before"
+test "$(grep -c '^ActiveState=active$' "$receipt/services.before")" -eq 3
+lvcreate -s --permission r --monitor n --addtag homelab_ct113_capture -L 2G -n "$name" /dev/proxmox-main-vg/var 9>&- > "$receipt/lvm.log" 2>&1
+test "$(blockdev --getro "$device")" -eq 1
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$device" "$root"
+src="$root/lib/vz/images/113/vm-113-disk-0.raw"
+test "$(stat -Lc '%s' "$src")" -eq 4294967296
+usage() { lvs --noheadings --nosuffix -o data_percent "$device" 9>&- | xargs; }
+(
+    for i in $(seq 1 85); do
+        now=$(usage)
+        printf '%s %s\n' "$(date -u +%FT%TZ)" "$now"
+        awk -v n="$now" 'BEGIN {exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n<35)}' || exit 2
+        sleep 1
+    done
+) > "$receipt/occupancy.log" &
+meter=$!
+timeout --kill-after=3 80 cp --sparse=always "$src" "$receipt/ct113.raw.partial" &
+copy=$!
+wait -n -p first "$meter" "$copy" || {
+    kill "$copy" "$meter" 2>/dev/null || true
+    wait "$copy" "$meter" 2>/dev/null || true
+    exit 1
+}
+[[ $first == "$copy" ]]
+kill "$meter" 2>/dev/null || true
+wait "$meter" 2>/dev/null || true
+copy=
+meter=
+now=$(usage)
+awk -v n="$now" 'BEGIN {exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n<35)}'
+umount "$root"
+[[ $(lvs --noheadings -o origin,lv_tags "$device" 9>&- | xargs) == 'var homelab_ct113_capture' ]]
+lvremove -y "$device" 9>&- >> "$receipt/lvm.log" 2>&1
+! lvs "$device" 9>&- >/dev/null 2>&1
+ct_pid > "$receipt/pid.after"
+dns_state > "$receipt/services.after"
+cmp /etc/pve/lxc/113.conf "$receipt/113.conf"
+cmp "$receipt/pid.before" "$receipt/pid.after"
+cmp "$receipt/services.before" "$receipt/services.after"
+pvecm status > "$receipt/cluster.after"
+grep -Eq '^Quorate:[[:space:]]+Yes' "$receipt/cluster.after"
+test "$(stat -Lc '%s' "$receipt/ct113.raw.partial")" -eq 4294967296
+chmod 0600 "$receipt/ct113.raw.partial"
+sync -f "$receipt/ct113.raw.partial"
+mv -f "$receipt/ct113.raw.partial" "$receipt/ct113.raw"
+(
+    cd "$receipt"
+    runuser -u nobody -- test ! -r "$receipt/113.conf"
+    runuser -u nobody -- test ! -r "$receipt/ct113.raw"
+    sha256sum 113.conf ct113.raw > CAPTURE.SHA256SUMS
+    sha256sum -c --quiet CAPTURE.SHA256SUMS
+    printf 'CT113 verified raw root image and PVE config\n' > COMPLETE
+    sync -f .
+)
+published="$destination/gen-$(date -u +%Y%m%dT%H%M%SZ).${receipt##*.}"
+test ! -e "$published"
+mv -T --no-clobber "$receipt" "$published"
+test -f "$published/COMPLETE"
+sync -f "$destination"
+printf 'Published %s\n' "$published"
+python3 - "$destination" <<'RETENTION'
+from pathlib import Path
+import re
+import shutil
+import sys
+
+directory = Path(sys.argv[1])
+completed = []
+for path in directory.iterdir():
+    if not re.fullmatch(r"gen-[0-9]{8}T[0-9]{6}Z\.[A-Za-z0-9]{8}", path.name):
+        continue
+    if path.is_symlink() or not path.is_dir() or path.stat().st_uid != 0:
+        continue
+    if {file.name for file in path.iterdir()} != {
+        "113.conf", "ct113.raw", "CAPTURE.SHA256SUMS", "COMPLETE",
+        "lvm.log", "occupancy.log", "pid.before", "pid.after",
+        "services.before", "services.after", "cluster.after",
+    }:
+        continue
+    members = (path / "COMPLETE", path / "CAPTURE.SHA256SUMS")
+    if not all(member.is_file() and not member.is_symlink() for member in members):
+        continue
+    if members[0].read_text() != "CT113 verified raw root image and PVE config\n":
+        continue
+    completed.append(path)
+for path in sorted(completed, reverse=True)[7:]:
+    shutil.rmtree(path)
+    print("Pruned", path.name)
+RETENTION

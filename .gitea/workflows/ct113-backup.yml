@@ -1,0 +1,35 @@
+---
+name: Primary DNS Backup Checks
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/proxmox-hosts/proxmox-main/ct113-backup/**"
+      - ".gitea/tests/test_ct113_backup.py"
+      - ".gitea/workflows/ct113-backup.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/proxmox-hosts/proxmox-main/ct113-backup/**"
+      - ".gitea/tests/test_ct113_backup.py"
+      - ".gitea/workflows/ct113-backup.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  capacity-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: docker.io/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test primary DNS backup capacity admission
+        run: |
+          bash -n infrastructure/proxmox-hosts/proxmox-main/ct113-backup/proxmox-ct113-backup
+          python3 .gitea/tests/test_ct113_backup.py
