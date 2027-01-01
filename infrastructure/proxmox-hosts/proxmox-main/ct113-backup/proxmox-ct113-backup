@@ -2,6 +2,25 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+
+require_no_match() {
+    local inspection=$1 pattern=$2 records
+    shift 2
+    if ! records=$("$@"); then
+        printf 'CT113 backup refused: could not read %s\n' "$inspection" >&2
+        return 1
+    fi
+    if grep -Eq -- "$pattern" <<<"$records"; then
+        printf 'CT113 backup refused: unexpected match in %s\n' "$inspection" >&2
+        return 1
+    else
+        case $? in
+            1) return 0 ;;
+            *) printf 'CT113 backup refused: could not inspect %s\n' "$inspection" >&2; return 1 ;;
+        esac
+    fi
+}
+
 [[ $(hostname) == proxmox-main ]]
 [[ $(id -u) == 0 ]]
 spare=/mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
@@ -25,15 +44,19 @@ printf 'CT113 backup capacity passed: available_bytes=%s minimum_bytes=%s\n' \
 vgs --noheadings --units b --nosuffix -o vg_free proxmox-main-vg |
     awk '$1>=8589934592 {ok=1} END {exit !ok}'
 [[ $(cat /proc/pressure/io | awk '/^full / {split($2,a,"=");print int(a[2])}') -lt 3 ]]
-! lvs --noheadings -o origin proxmox-main-vg | grep -Eq '^[[:space:]]*var[[:space:]]*$'
 [[ $(stat -Lc '%s' /var/lib/vz/images/113/vm-113-disk-0.raw) == 4294967296 ]]
 pct status 113 | grep -Fxq 'status: running'
 pvecm status | grep -Eq '^Quorate:[[:space:]]+Yes'
-! pct config 113 | grep -Eq '^(mp[0-9]+|hookscript|lock|lxc.mount.entry):'
 case "$(stat -c '%u' "$spare")" in 0) ;; *) exit 1 ;; esac
 destination="$spare/.ct113-scheduled"
 [[ $(stat -c '%F:%a:%u:%g' "$destination") == 'directory:700:0:0' ]]
 [[ $(realpath -e "$destination") == "$destination" ]]
+exec 9>/run/lock/homelab-ct113-capture.lock
+flock -n 9
+require_no_match 'source snapshot origins' '^[[:space:]]*var[[:space:]]*$' \
+    lvs --noheadings -o origin proxmox-main-vg 9>&-
+require_no_match 'guest configuration' '^(mp[0-9]+|hookscript|lock|lxc\.mount\.entry):' \
+    pct config 113 9>&-
 receipt=$(mktemp -d "$destination/.pending.XXXXXXXX")
 root=$(mktemp -d /run/ct113-snapshot.XXXXXXXX)
 name=ct113_backup_${root##*.}
@@ -66,8 +89,6 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
-exec 9>/run/lock/homelab-ct113-capture.lock
-flock -n 9
 cp -f /etc/pve/lxc/113.conf "$receipt/113.conf"
 chmod 0600 "$receipt/113.conf"
 ct_pid() { lxc-info -n 113 -pH; }
@@ -112,7 +133,8 @@ awk -v n="$now" 'BEGIN {exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n<35)}'
 umount "$root"
 [[ $(lvs --noheadings -o origin,lv_tags "$device" 9>&- | xargs) == 'var homelab_ct113_capture' ]]
 lvremove -y "$device" 9>&- >> "$receipt/lvm.log" 2>&1
-! lvs "$device" 9>&- >/dev/null 2>&1
+require_no_match 'snapshot cleanup inventory' "^[[:space:]]*$name[[:space:]]*$" \
+    lvs --noheadings -o lv_name proxmox-main-vg 9>&-
 ct_pid > "$receipt/pid.after"
 dns_state > "$receipt/services.after"
 cmp /etc/pve/lxc/113.conf "$receipt/113.conf"
