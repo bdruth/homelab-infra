@@ -81,6 +81,28 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(receipt["delete_markers_verified"], 1)
         self.assertEqual(server.requests, [("fixture", "record", {"VersionId": "first"}), ("unversioned", "daily", {})])
 
+    def test_historical_null_versions_are_read_explicitly(self):
+        history = version("record", b"legacy", version_id="null", latest=False)
+        previous = version("switched", b"before-versioning", latest=False)
+        current = version("switched", b"versioned", version_id="newer")
+        rows = [*self.rows, history, previous, current]
+        expected = load_mappings([self.write_map("mixed", rows)])
+        server = FixtureServer(rows, {
+            **self.payloads,
+            ("fixture", "record", "null"): b"legacy",
+            ("fixture", "switched", "null"): b"before-versioning",
+            ("fixture", "switched", "newer"): b"versioned",
+        })
+
+        receipt = examine(server, expected, lambda: None)
+
+        self.assertEqual(receipt["payloads_verified"], 5)
+        self.assertEqual(receipt["delete_markers_verified"], 1)
+        self.assertIn(("fixture", "record", {"VersionId": "null"}), server.requests)
+        self.assertIn(("fixture", "switched", {"VersionId": "null"}), server.requests)
+        self.assertIn(("fixture", "switched", {"VersionId": "newer"}), server.requests)
+        self.assertIn(("unversioned", "daily", {}), server.requests)
+
     def test_changed_sealed_map_is_refused(self):
         path = self.write_map("tampered", [self.history])
         path.write_text(path.read_text() + "\n")
