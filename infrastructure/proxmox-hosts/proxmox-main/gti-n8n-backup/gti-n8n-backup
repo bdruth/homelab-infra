@@ -7,14 +7,15 @@ disk_uuid=f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
 disk=/mnt/$disk_uuid
 destination=$disk/proxmox-backup-pilot/gti-n8n-offhost
 keep=7
+reserve=$((64 * 1024 ** 3))
 max_age=$((28 * 60 * 60))
 staging=.nightly.partial
 archives=(n8n.dump.zst email_triage_shadow.dump.zst globals.sql.zst n8n-files.tar.zst)
 
 mode=${1:-}
 case "$mode" in
-  pull|check) ;;
-  *) echo 'Usage: gti-n8n-backup {pull|check}' >&2; exit 64 ;;
+  pull|check|capacity) ;;
+  *) echo 'Usage: gti-n8n-backup {pull|check|capacity}' >&2; exit 64 ;;
 esac
 
 # Check the exact disk, and keep the working directory on that mount throughout.
@@ -27,6 +28,31 @@ if [[ "$(findmnt -n -o UUID --mountpoint "$disk")" != "$disk_uuid" ||
 fi
 
 shopt -s nullglob
+check_capacity() {
+  local available largest=0
+  local -a retained=(nightly-????????T??????Z)
+  available=$(df -B1 --output=avail -- . | awk 'NR == 2 {print $1}') || return 1
+  [[ "$available" =~ ^[0-9]+$ ]] || return 1
+  if (( ${#retained[@]} > 0 )); then
+    largest=$(du -s -B1 -x -- "${retained[@]}" |
+      awk '$1 > max {max = $1} END {printf "%.0f\n", max}') || return 1
+  fi
+  if (( available < reserve + largest )); then
+    printf 'WARNING: GTi n8n backup disk has %s free bytes, below the %s-byte reserve plus %s bytes for another generation.\n' \
+      "$available" "$reserve" "$largest" >&2
+  fi
+  if (( largest == 0 )); then
+    echo 'WARNING: No retained GTi n8n generation is available to estimate backup size.' >&2
+  fi
+  printf 'GTi n8n capacity check: available_bytes=%s reserve_bytes=%s largest_generation_bytes=%s\n' \
+    "$available" "$reserve" "$largest"
+}
+
+if [[ "$mode" == capacity ]]; then
+  check_capacity
+  exit
+fi
+
 if [[ "$mode" == check ]]; then
   generations=(nightly-????????T??????Z)
   if (( ${#generations[@]} == 0 )); then
@@ -52,6 +78,9 @@ fi
 
 exec 9>.nightly.lock
 flock -n 9
+if ! check_capacity; then
+  echo 'WARNING: GTi n8n backup disk capacity could not be measured.' >&2
+fi
 rm -rf -- "$staging"
 mkdir -- "$staging"
 trap 'rm -rf -- "$staging"' EXIT
