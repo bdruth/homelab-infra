@@ -7,12 +7,14 @@ name: Gitea Archive Checks
     paths:
       - "infrastructure/nas/gitea-restore/**"
       - ".gitea/tests/test_gitea_restore_repositories.py"
+      - ".gitea/tests/test_gitea_restore_assets.py"
       - ".gitea/workflows/gitea-archive-checks.yml"
   push:
     branches: [main]
     paths:
       - "infrastructure/nas/gitea-restore/**"
       - ".gitea/tests/test_gitea_restore_repositories.py"
+      - ".gitea/tests/test_gitea_restore_assets.py"
       - ".gitea/workflows/gitea-archive-checks.yml"
 
 permissions:
@@ -31,3 +33,5 @@ jobs:
           persist-credentials: false
       - name: Test Gitea repository coverage
         run: python3 .gitea/tests/test_gitea_restore_repositories.py
+      - name: Test Gitea asset parity
+        run: python3 .gitea/tests/test_gitea_restore_assets.py
