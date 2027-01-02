@@ -48,10 +48,10 @@ existing settings.
 
 The extension records an attempted archive timestamp per publisher in
 `/var/lib/weewx/publisher-pacing.sqlite3`. AWEKAS also records request starts against
-the Linux boot clock. The gate covers retries, enforces at least 300 seconds
-between requests, and waits up to eight seconds for a request to become
-eligible. The archive-timestamp gate and daily StationRegistry behavior stay
-unchanged. On first installation, seed each
+the Linux boot clock. The gate covers retries and enforces at least 300 seconds
+between requests. A fresh archive record can wait up to one configured request
+interval, with a minimum interval of 300 seconds. A retry waits up to eight
+seconds. Shutdown interrupts an eligibility wait. On first installation, seed each
 publisher from its most recent actual attempt in the journal before activating
 the extension. Keep the database across service restarts and upgrades.
 

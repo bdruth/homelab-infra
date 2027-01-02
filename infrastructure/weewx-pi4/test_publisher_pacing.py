@@ -23,6 +23,9 @@ class Publisher:
     def __init__(self, _engine, options):
         self.archive_thread = options.get("thread")
 
+    def shutDown(self):
+        self.shutdown_called = True
+
 
 restx = ModuleType("weewx.restx")
 restx.AbortedPost = AbortedPost
@@ -49,6 +52,10 @@ class RequestPacingTests(unittest.TestCase):
         cls = exported["Paced" + protocol]
         service = cls(None, {"thread": thread})
         service.state_path = self.db
+        if protocol == "AWEKAS":
+            self.service = service
+            self.wait = Mock(side_effect=self.advance_wait)
+            service._request_stop.wait = self.wait
         return thread
 
     def test_request_starts_and_retries_share_one_gate(self):
@@ -65,15 +72,51 @@ class RequestPacingTests(unittest.TestCase):
 
     def test_small_wait_reserves_only_when_eligible(self):
         transport = self.candidate()
-        fake_time = SimpleNamespace(sleep=Mock(side_effect=lambda n: self.advance(n)))
-        with patch.dict(self.scope, boot_seconds=self.clock, BOOT_ID_PATH=self.boot, time=fake_time):
+        with patch.dict(self.scope, boot_seconds=self.clock, BOOT_ID_PATH=self.boot):
             transport.post_request(object())
             self.clock.return_value = 897.0
             transport.post_request(object())
-            fake_time.sleep.assert_called_once_with(3.0)
+            self.wait.assert_called_once_with(3.0)
 
-    def advance(self, seconds):
+    def test_fresh_record_waits_past_the_retry_budget(self):
+        transport = self.candidate()
+        dates = []
+        with patch.dict(self.scope, boot_seconds=self.clock, BOOT_ID_PATH=self.boot):
+            transport.post_request(object())
+            dates.append(self.clock.return_value)
+            transport.lastpost += 300
+            self.clock.return_value = 851.0
+            transport.post_request(object())
+            dates.append(self.clock.return_value)
+            self.wait.assert_called_once_with(49.0)
+            self.assertEqual(dates, [600.0, 900.0])
+
+    def test_shutdown_interrupts_fresh_wait_without_claiming_it(self):
+        transport = self.candidate()
+
+        def stop(_seconds):
+            self.service.shutDown()
+            return True
+
+        with patch.dict(self.scope, boot_seconds=self.clock, BOOT_ID_PATH=self.boot):
+            transport.post_request(object())
+            transport.lastpost += 300
+            self.clock.return_value = 851.0
+            self.wait.side_effect = stop
+            with self.assertRaisesRegex(AbortedPost, "publisher is stopping"):
+                transport.post_request(object())
+            with self.assertRaises(AbortedPost):
+                transport.post_request(object())
+            self.wait.assert_called_once_with(49.0)
+            self.assertTrue(self.service.shutdown_called)
+            with sqlite3.connect(self.db) as database:
+                self.assertEqual(database.execute(
+                    "SELECT started FROM awekas_request_pacing"
+                ).fetchone(), (600.0,))
+
+    def advance_wait(self, seconds):
         self.clock.return_value += seconds
+        return False
 
     def test_concurrent_publishers_share_one_reservation(self):
         claim = exported["claim_awekas_request"]

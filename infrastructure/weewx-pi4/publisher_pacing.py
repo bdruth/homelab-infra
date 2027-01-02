@@ -3,6 +3,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+from threading import Event
 import time
 
 from weewx.restx import AbortedPost, FailedPost, StdAWEKAS, StdStationRegistry
@@ -11,8 +12,7 @@ from weewx.restx import AbortedPost, FailedPost, StdAWEKAS, StdStationRegistry
 STATE_PATH = "/var/lib/weewx/publisher-pacing.sqlite3"
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 AWEKAS_MIN_SECONDS = 300
-# Leave time for the request within WeeWX's 20-second publisher shutdown join.
-AWEKAS_MAX_WAIT_SECONDS = 8
+AWEKAS_RETRY_WAIT_SECONDS = 8
 
 
 def boot_seconds():
@@ -100,15 +100,24 @@ class PacedAWEKAS(RememberPublisherSchedule, StdAWEKAS):
     """Pace both AWEKAS archive selection and actual request starts."""
 
     def __init__(self, engine, config_dict):
+        self._request_stop = Event()
         super().__init__(engine, config_dict)
         thread = getattr(self, "archive_thread", None)
         if thread is None:
             return
         request_post = thread.post_request
         interval = max(AWEKAS_MIN_SECONDS, thread.post_interval or 0)
+        last_started_archive = None
 
         def paced_request(request, data=None):
-            deadline = boot_seconds() + AWEKAS_MAX_WAIT_SECONDS
+            nonlocal last_started_archive
+            if self._request_stop.is_set():
+                raise AbortedPost("AWEKAS publisher is stopping")
+            archive_time = thread.lastpost
+            # Give a fresh record time to reach the next ordinary request slot.
+            # A transport retry may only use a slot that is already close.
+            wait_budget = AWEKAS_RETRY_WAIT_SECONDS if archive_time == last_started_archive else interval
+            deadline = boot_seconds() + wait_budget
             try:
                 boot_id = BOOT_ID_PATH.read_text().strip()
                 if not boot_id:
@@ -116,12 +125,20 @@ class PacedAWEKAS(RememberPublisherSchedule, StdAWEKAS):
                 while wait := claim_awekas_request(self.state_path, boot_id, interval):
                     if boot_seconds() + wait > deadline:
                         raise FailedPost("AWEKAS request deferred by minimum request spacing")
-                    time.sleep(wait)
+                    if self._request_stop.wait(wait):
+                        raise AbortedPost("AWEKAS publisher is stopping")
             except (OSError, sqlite3.Error) as error:
                 raise FailedPost("Could not record the AWEKAS request schedule") from error
+            if self._request_stop.is_set():
+                raise AbortedPost("AWEKAS publisher is stopping")
+            last_started_archive = archive_time
             return request_post(request, data)
 
         thread.post_request = paced_request
+
+    def shutDown(self):
+        self._request_stop.set()
+        super().shutDown()
 
 
 class PacedStationRegistry(RememberPublisherSchedule, StdStationRegistry):
