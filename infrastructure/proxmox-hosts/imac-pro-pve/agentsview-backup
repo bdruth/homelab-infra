@@ -7,6 +7,7 @@ umask 022
 
 disk=/mnt/f39ac8b4-7319-42ec-b12e-dd3d4d98a85f
 dest=$disk/proxmox-backup-pilot/agentsview-nightly
+disk_uuid=${disk##*/}
 keep=7
 notify=${NOTIFY:-notification-system}
 remote=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15
@@ -14,29 +15,47 @@ remote=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15
   -o UserKnownHostsFile=/etc/pve/nodes/proxmox-main/ssh_known_hosts
   -o GlobalKnownHostsFile=/dev/null root@192.168.7.139)
 
-check_capacity() {
-  "${remote[@]}" "/bin/bash -s -- $disk $dest" <<'CAPACITY'
+# Check the mount and the device of the actual working directory. Relative
+# archive paths then stay on that filesystem even if the mount is detached.
+run_on_backup_disk() {
+  local workdir=$1 script=$2 command
+  shift 2
+  printf -v command '%q ' /bin/bash -c '
 set -euo pipefail
 disk=$1
-dest=$2
+expected_uuid=$2
+cd -- "$3"
+if ! read -r uuid device < <(findmnt -nro UUID,MAJ:MIN --mountpoint "$disk") ||
+   [[ "$uuid" != "$expected_uuid" || "$(stat -c "%Hd:%Ld" -- .)" != "$device" ]]; then
+  echo "CT104 backup refused: destination is not on the backup filesystem." >&2
+  exit 1
+fi
+shift 3
+'"$script" ct104-backup "$disk" "$disk_uuid" "$workdir" "$@"
+  "${remote[@]}" "$command"
+}
+
+check_capacity() {
+  run_on_backup_disk "$disk" "$(cat <<'CAPACITY'
+dest=$1
 reserve=$((64 * 1024 ** 3))
-mountpoint -q "$disk"
-available=$(df -B1 --output=avail -- "$disk" | awk 'NR == 2 {print $1}')
+available=$(df -B1 --output=avail -- . | awk 'NR == 2 {print $1}')
 [[ "$available" =~ ^[0-9]+$ ]]
 largest=0
 if [[ -d "$dest" ]]; then
-  largest=$(find "$dest" -maxdepth 1 -type f -name 'vzdump-lxc-104-*.tar.zst' -printf '%s\n' |
+  largest=$(find "$dest" -maxdepth 1 -type f -name "vzdump-lxc-104-*.tar.zst" -printf "%s\n" |
     awk '$1 > max {max = $1} END {printf "%.0f\n", max}')
 fi
 if (( available < reserve + largest )); then
-  printf 'WARNING: CT104 backup disk has %s free bytes, below the %s-byte reserve plus %s bytes for another archive.\n' \
+  printf "WARNING: CT104 backup disk has %s free bytes, below the %s-byte reserve plus %s bytes for another archive.\n" \
     "$available" "$reserve" "$largest" >&2
 elif (( largest == 0 )); then
-  printf 'WARNING: No retained CT104 archive is available to estimate backup size.\n' >&2
+  printf "WARNING: No retained CT104 archive is available to estimate backup size.\n" >&2
 fi
-printf 'CT104 capacity check: available_bytes=%s reserve_bytes=%s largest_archive_bytes=%s\n' \
+printf "CT104 capacity check: available_bytes=%s reserve_bytes=%s largest_archive_bytes=%s\n" \
   "$available" "$reserve" "$largest"
 CAPACITY
+)" "$dest"
 }
 
 case "${1:-}" in
@@ -51,23 +70,22 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 
-# Refuse to write if the backup disk is not mounted, so the root disk cannot fill.
-"${remote[@]}" "mountpoint -q $disk && install -d -m 0700 $dest" </dev/null
+run_on_backup_disk "$disk" 'install -d -m 0700 -- "$1"' "${dest#"$disk"/}" </dev/null
 if ! check_capacity; then
   echo 'WARNING: CT104 backup disk capacity could not be measured.' >&2
 fi
 
 stamp=$(date +%Y%m%d-%H%M%S)
 id=104
-file=$dest/vzdump-lxc-$id-$stamp.tar.zst
+file=vzdump-lxc-$id-$stamp.tar.zst
 if vzdump "$id" --mode snapshot --compress zstd --zstd 2 --stdout 1 \
     --bwlimit 24576 --quiet 1 --notification-mode "$notify" </dev/null |
-  "${remote[@]}" "umask 077; cat > $file.part" &&
-  "${remote[@]}" "zstd -tq $file.part && mv $file.part $file" </dev/null; then
-  "${remote[@]}" "ls -1t $dest/vzdump-lxc-$id-*.tar.zst | tail -n +$((keep + 1)) | xargs -r rm -f --" </dev/null
-  echo "CT$id backed up to $file"
+  run_on_backup_disk "$dest" 'umask 077; cat > "$1.part"' "$file" &&
+  run_on_backup_disk "$dest" 'zstd -tq "$1.part" && mv -- "$1.part" "$1"' "$file" </dev/null; then
+  run_on_backup_disk "$dest" 'ls -1t vzdump-lxc-104-*.tar.zst | tail -n "+$(( $1 + 1 ))" | xargs -r rm -f --' "$keep" </dev/null
+  echo "CT$id backed up to $dest/$file"
 else
+  run_on_backup_disk "$dest" 'rm -f -- "$1.part"' "$file" </dev/null || true
   echo "CT$id backup FAILED" >&2
-  "${remote[@]}" "rm -f $file.part" </dev/null || true
   exit 1
 fi
