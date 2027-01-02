@@ -8,13 +8,13 @@ The Gitea Act Runner role sets up a Docker-based runner for Gitea's Actions feat
 
 1. Creates necessary directories
 2. Sets up the Docker Compose configuration
-3. Launches the runner container
-4. Handles registration with your Gitea instance
+3. Registers a new runner with your Gitea instance
+4. Launches the permanent runner container using its saved registration
 5. Manages the runner lifecycle
 
 ## Requirements
 
-- Docker and Docker Compose installed on the target host
+- Docker, Docker Compose and `flock` installed on the target host
 - Network connectivity to the Gitea instance
 - Sufficient permissions to run Docker containers
 - Sudo/root privileges (the role uses `become: yes` to create directories in /opt)
@@ -58,7 +58,7 @@ asrock-nuc:
 ### Running the role
 
 ```bash
-ansible-playbook -i inventory.yml ansible/gitea-act-runner/main.yml
+ansible-playbook -i inventory.yml services/gitea-act-runner/main.yml
 ```
 
 ## Runner Labels
@@ -68,5 +68,9 @@ Jobs with `runs-on: ubuntu-latest` and no `container` use the default Node.js 24
 ## Security Considerations
 
 - The runner container needs access to the Docker socket to create containers for running actions.
-- Consider the security implications of runner registration tokens.
+- The provisioning token is used only when the persistent `data/.runner` is absent.
+  The role passes it in a temporary root-only file mounted on a one-time
+  registration container and removes the file when registration ends. The
+  permanent Compose service uses the saved registration. Keep `data/.runner`
+  private and preserve it across restarts and upgrades.
 - The runner by default runs in non-privileged mode for better security. Set `gitea_act_runner_privileged: true` if privileged mode is required.

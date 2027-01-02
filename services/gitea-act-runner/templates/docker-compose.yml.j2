@@ -8,7 +8,6 @@ services:
     environment:
       - TZ={{ gitea_act_runner_timezone | default('UTC') }}
       - GITEA_INSTANCE_URL={{ gitea_act_runner_instance_url }}
-      - GITEA_RUNNER_REGISTRATION_TOKEN={{ gitea_act_runner_registration_token }}
       - GITEA_RUNNER_NAME={{ gitea_act_runner_name | default(inventory_hostname) }}
       - GITEA_RUNNER_LABELS={{ gitea_act_runner_labels }}
     volumes:

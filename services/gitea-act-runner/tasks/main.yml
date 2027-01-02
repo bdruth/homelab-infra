@@ -51,6 +51,24 @@
     - act_runner_network_create.rc != 0
     - "'already exists' not in act_runner_network_create.stderr"
 
+- name: Check for an existing runner registration
+  become: true
+  ansible.builtin.stat:
+    path: "{{ gitea_act_runner_dir }}/data/.runner"
+    follow: false
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: gitea_act_runner_registration
+
+- name: Refuse to replace an invalid runner registration file
+  ansible.builtin.assert:
+    that:
+      - gitea_act_runner_registration.stat.isreg | default(false)
+      - (gitea_act_runner_registration.stat.size | default(0)) > 0
+    fail_msg: "The existing runner registration file must be a nonempty regular file."
+  when: gitea_act_runner_registration.stat.exists
+
 - name: Render act_runner config
   become: true
   ansible.builtin.template:
@@ -67,6 +85,90 @@
     mode: "0600"
   diff: false
   register: compose_template
+
+- name: Register a new runner before starting the permanent service
+  become: true
+  when:
+    - not ansible_check_mode
+    - not gitea_act_runner_registration.stat.exists
+  block:
+    - name: Check that a new runner has a provisioning token
+      ansible.builtin.assert:
+        that: (gitea_act_runner_registration_token | default('') | trim | length) > 0
+      no_log: true
+
+    - name: Allocate a private token file for registration
+      ansible.builtin.tempfile:
+        path: /run
+        prefix: .gitea-runner-registration-
+        state: file
+      register: gitea_act_runner_token_file
+
+    - name: Write the token for the one-time registration
+      ansible.builtin.copy:
+        content: "{{ gitea_act_runner_registration_token }}"
+        dest: "{{ gitea_act_runner_token_file.path }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: Register once using the private token file
+      ansible.builtin.command:
+        argv:
+          - flock
+          - --nonblock
+          - "{{ gitea_act_runner_dir }}/.registration.lock"
+          - /bin/sh
+          - -ec
+          - |
+            record=$1
+            shift
+            registration_created=false
+            if [ ! -e "$record" ] && [ ! -L "$record" ]; then
+              "$@"
+              registration_created=true
+            fi
+            test -f "$record" && test ! -L "$record" && test -s "$record" || exit 1
+            if [ "$registration_created" = true ]; then
+              printf '%s\n' runner_registered
+            fi
+          - register-gitea-runner
+          - "{{ gitea_act_runner_dir }}/data/.runner"
+          - docker
+          - compose
+          - run
+          - --rm
+          - --no-deps
+          - -T
+          - --volume
+          - "{{ gitea_act_runner_token_file.path }}:/run/gitea-runner-registration-token:ro"
+          - --entrypoint
+          - gitea-runner
+          - gitea-act-runner
+          - --config
+          - /config.yaml
+          - register
+          - --no-interactive
+          - --instance
+          - "{{ gitea_act_runner_instance_url }}"
+          - --name
+          - "{{ gitea_act_runner_name | default(inventory_hostname) }}"
+          - --labels
+          - "{{ gitea_act_runner_labels }}"
+          - --token-file
+          - /run/gitea-runner-registration-token
+        chdir: "{{ gitea_act_runner_dir }}/docker-compose"
+      register: gitea_act_runner_registration_command
+      changed_when: "'runner_registered' in gitea_act_runner_registration_command.stdout_lines"
+      no_log: true
+  always:
+    - name: Remove the one-time registration token file
+      ansible.builtin.file:
+        path: "{{ gitea_act_runner_token_file.path }}"
+        state: absent
+      when: gitea_act_runner_token_file.path is defined
 
 - name: Read the desired Actions runner Compose hash
   become: true
