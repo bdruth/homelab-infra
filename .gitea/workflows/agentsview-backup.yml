@@ -6,12 +6,14 @@ name: AgentsView Backup Checks
     branches: [main]
     paths:
       - "infrastructure/proxmox-hosts/imac-pro-pve/agentsview-backup"
+      - "infrastructure/proxmox-hosts/imac-pro-pve/dns-standby-backup"
       - ".gitea/tests/test_agentsview_backup.py"
       - ".gitea/workflows/agentsview-backup.yml"
   push:
     branches: [main]
     paths:
       - "infrastructure/proxmox-hosts/imac-pro-pve/agentsview-backup"
+      - "infrastructure/proxmox-hosts/imac-pro-pve/dns-standby-backup"
       - ".gitea/tests/test_agentsview_backup.py"
       - ".gitea/workflows/agentsview-backup.yml"
 
@@ -32,4 +34,5 @@ jobs:
       - name: Test the CT104 backup sender
         run: |
           bash -n infrastructure/proxmox-hosts/imac-pro-pve/agentsview-backup
+          bash -n infrastructure/proxmox-hosts/imac-pro-pve/dns-standby-backup
           python3 .gitea/tests/test_agentsview_backup.py
