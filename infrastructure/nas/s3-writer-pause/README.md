@@ -300,6 +300,14 @@ Recheck the restored schedules and watch the next ordinary jobs.
 
 ## Regression test
 
-Run `python3 -m unittest -v` from this directory to exercise workflow and
-cron state, the Tailnet DNS timer and state lock, the ingress drain, and
-multipart inventory. The RustFS tests require Boto3.
+With a Python virtual environment active, run these commands from this
+directory. The same suite runs on pull requests and pushes to main.
+
+```sh
+python3 -m pip install --require-hashes --only-binary=:all: -r test-requirements.txt
+AWS_EC2_METADATA_DISABLED=true python3 -B -m unittest discover -v
+```
+
+The suite covers workflow and cron state, the Tailnet DNS timer and state lock,
+direct MinIO clients, the ingress drain, multipart inventory, and restore
+comparison. Tests use fixtures and mocked S3 clients.
