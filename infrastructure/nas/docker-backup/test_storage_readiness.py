@@ -90,13 +90,18 @@ class StorageReadinessTest(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(RuntimeError):
                 self.sample(counters=(QUIET_COUNTERS[0], changed))
 
-    def test_observer_requires_task18_while_supervisor_preserves_its_defaults(self):
+    def test_missing_task18_blocks_both_admission_paths(self):
         config = configparser.ConfigParser()
         config.read_dict({"task_14": {"result": "done"}, "task_20": {"result": "done"}})
         with (patch.object(run, "native_backup_status", return_value=config),
               patch.object(run, "backup_workers", return_value={})):
-            self.assertTrue(run.backup_activity()["idle"])
-            self.assertEqual(run.backup_activity(storage.TASKS)["nonterminal"], {"task_18": "missing"})
+            self.assertEqual(run.backup_activity()["nonterminal"], {"task_18": "missing"})
+            with (patch.object(storage, "volume_sample", side_effect=QUIET_COUNTERS),
+                  patch.object(storage, "local_backup_workers", return_value={}),
+                  patch.object(storage.time, "sleep")):
+                report = storage.observe(1, 12, 25)
+            self.assertEqual(report["state"], "busy")
+            self.assertEqual(report["reasons"], ["hyper_backup_active_or_unknown"])
 
     def test_process_scan_detects_local_backups_and_native_helpers_without_task_id(self):
         with TemporaryDirectory() as directory:

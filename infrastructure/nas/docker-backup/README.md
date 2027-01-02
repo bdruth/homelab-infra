@@ -19,8 +19,8 @@ The active 90-second MinIO Compose loop blocks selective execution. For the pilo
 
 The selective invocation checks for Hyper Backup workers and nonterminal
 native task states before and after the quiet period, before each stop
-group, and before starting Task 14. Both Task 14 and Task 20 need a
-recognizable idle result. Any native task reporting retention rotation
+group, and before starting Task 14. Tasks 14, 18, and 20 each need a recognizable
+idle result. Missing status for any of these tasks blocks admission. Any native task reporting retention rotation
 blocks admission even if its backup worker has exited. The supervisor
 also blocks on a running `img_backup` or `synoimgbkptool` process whose
 task ID is absent or ambiguous. The dry run lists those PIDs as `unkeyed`.

@@ -32,6 +32,7 @@ UNIT = "pkg-ContainerManager-dockerd.service"
 PROJECT = "/volume1/docker/compose/minio-s3"
 BACKUP = "/var/packages/HyperBackup/target/bin/img_backup"
 HYPER_BACKUP_PROGRAMS = {b"img_backup", b"synoimgbkptool"}
+REQUIRED_BACKUP_TASKS = ("task_14", "task_18", "task_20")
 COMMAND = (BACKUP, "-B", "-w", "-k", "14")
 LOG_ROOT = Path("/var/packages/HyperBackup/var/log")
 NATIVE_STATUS = Path("/volume1/@appdata/HyperBackup/last_result/backup.last")
@@ -166,7 +167,7 @@ def backup_workers():
     return {task: sorted(pids) for task, pids in workers.items()}
 
 
-def backup_activity(required_tasks=("task_14", "task_20")):
+def backup_activity(required_tasks=REQUIRED_BACKUP_TASKS):
     config = native_backup_status()
     states = {name: config[name].get("result", "").strip(' "') or "missing"
               for name in config.sections() if re.fullmatch(r"task_\d+", name)}

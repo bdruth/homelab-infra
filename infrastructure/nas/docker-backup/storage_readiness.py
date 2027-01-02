@@ -12,10 +12,12 @@ import stat
 import time
 from typing import NamedTuple
 
-from run import HYPER_BACKUP_PROGRAMS, backup_activity, hyper_backup_worker_task, now, proc_args
+from run import (
+    HYPER_BACKUP_PROGRAMS, REQUIRED_BACKUP_TASKS, backup_activity, hyper_backup_worker_task, now, proc_args,
+)
 
 
-TASKS = ("task_14", "task_18", "task_20")
+TASKS = REQUIRED_BACKUP_TASKS
 PROC = Path("/proc")
 BOOT_ID = PROC / "sys/kernel/random/boot_id"
 VOLUME = "/volume1"
