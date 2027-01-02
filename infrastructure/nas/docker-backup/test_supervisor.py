@@ -239,14 +239,14 @@ class SupervisorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             status = Path(root) / "backup.last"
             with patch.object(run, "NATIVE_STATUS", status), patch.object(run, "backup_workers", return_value={}):
-                status.write_text('[task_14]\nresult = "done"\n[task_20]\nresult = failed\n')
+                status.write_text('[task_14]\nresult = "done"\n[task_18]\nresult=done\n[task_20]\nresult = failed\n')
                 self.assertTrue(run.backup_activity()["idle"])
                 status.write_text("[task_14]\nresult=done\n[task_18]\nresult=backingup\n"
                                   "[task_20]\nresult=version_deleting\n[task_21]\nresult=unrecognized\n")
                 self.assertEqual(run.backup_activity()["nonterminal"],
                                  {"task_18": "backingup", "task_20": "version_deleting", "task_21": "unrecognized"})
                 status.write_text("[task_14]\nresult=done\n")
-                self.assertEqual(run.backup_activity()["nonterminal"], {"task_20": "missing"})
+                self.assertEqual(run.backup_activity()["nonterminal"], {"task_18": "missing", "task_20": "missing"})
                 status.write_text("[task_14\nresult=done\n")
                 with self.assertRaisesRegex(RuntimeError, "invalid format"):
                     run.backup_activity()
@@ -267,22 +267,26 @@ class SupervisorTest(unittest.TestCase):
                 "task_14": [127], "task_20": [101], "unkeyed": [205, 305, 410, 512],
             })
 
-    def test_unkeyed_worker_blocks_selective_admission_when_tasks_look_idle(self):
-        with tempfile.TemporaryDirectory() as root:
-            status = Path(root) / "backup.last"
-            status.write_text("[task_14]\nresult=done\n[task_20]\nresult=done\n")
-            with patch.object(run, "NATIVE_STATUS", status), \
-                    patch.object(run, "backup_workers", return_value={"unkeyed": [410]}):
-                activity = run.backup_activity()
-                self.assertEqual(activity, {"idle": False, "workers": {"unkeyed": [410]}, "nonterminal": {}})
-                self.assertEqual(run.active_backup(), [])
-                ops = FakeDSM()
-                with patch.object(ops, "backup_activity", side_effect=run.backup_activity), \
-                        contextlib.redirect_stdout(io.StringIO()):
-                    receipt = Path(root) / "last.json"
-                    self.assertEqual(run.run_selective(ops, receipt), 1)
-                self.assertEqual(json.loads(receipt.read_text())["status"], "preflight_failed")
-                self.assertEqual(ops.events, [])
+    def test_unknown_worker_or_missing_task18_blocks_selective_admission(self):
+        for task18, workers, unknown in (
+            ("[task_18]\nresult=done\n", {"unkeyed": [410]}, {}),
+            ("", {}, {"task_18": "missing"}),
+        ):
+            with self.subTest(task18=bool(task18)), tempfile.TemporaryDirectory() as root:
+                status = Path(root) / "backup.last"
+                status.write_text("[task_14]\nresult=done\n[task_20]\nresult=done\n" + task18)
+                with patch.object(run, "NATIVE_STATUS", status), patch.object(run, "backup_workers", return_value=workers):
+                    self.assertEqual(run.backup_activity(), {
+                        "idle": False, "workers": workers, "nonterminal": unknown,
+                    })
+                    self.assertEqual(run.active_backup(), [])
+                    ops = FakeDSM()
+                    with patch.object(ops, "backup_activity", side_effect=run.backup_activity), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        receipt = Path(root) / "last.json"
+                        self.assertEqual(run.run_selective(ops, receipt), 1)
+                    self.assertEqual(json.loads(receipt.read_text())["status"], "preflight_failed")
+                    self.assertEqual(ops.events, [])
 
     def test_busy_dry_run_reports_blockers_without_querying_docker(self):
         ops = FakeDSM("other_rotation")
