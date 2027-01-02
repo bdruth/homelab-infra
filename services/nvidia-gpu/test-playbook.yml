@@ -30,8 +30,8 @@
         msg: "NVIDIA driver status: {{ 'OK' if nvidia_smi_result.rc is defined and nvidia_smi_result.rc == 0 else 'Not properly installed or not enabled' }}"
       when: nvidia_install_gpu_drivers is defined and nvidia_install_gpu_drivers | bool
 
-    - name: Check CUDA toolkit is installed
-      ansible.builtin.command: nvcc --version
+    - name: Check the selected CUDA compiler
+      ansible.builtin.command: /usr/local/cuda/bin/nvcc --version
       register: nvcc_result
       changed_when: false
       ignore_errors: true
@@ -40,8 +40,10 @@
     - name: Display CUDA toolkit status
       ansible.builtin.debug:
         msg: >-
-          CUDA toolkit status: {{ 'OK' if nvcc_result.rc is defined and nvcc_result.rc == 0
-          else 'Not properly installed or not enabled' }}
+          CUDA toolkit status: {{
+            nvcc_result.stdout_lines | select('search', 'release ') | first | default('Version unavailable')
+            if nvcc_result.rc is defined and nvcc_result.rc == 0 else 'Not properly installed or not enabled'
+          }}
       when: nvidia_install_cuda_toolkit is defined and nvidia_install_cuda_toolkit | bool
 
     - name: Check if docker-compose is installed

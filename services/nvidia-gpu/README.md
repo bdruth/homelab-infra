@@ -61,7 +61,7 @@ Each major component can be enabled or disabled using variables:
 
 - `nvidia_install_gpu_drivers` - Whether to install NVIDIA GPU drivers
 - `nvidia_install_cuda_toolkit` - Whether to install CUDA toolkit
-- `nvidia_cuda_toolkit_packages` - NVIDIA CUDA toolkit packages to install. Defaults to `cuda-toolkit`. GTi installs the CUDA 13.0 runtime used by Colibri and the CUDA 13.2 compiler toolkit explicitly.
+- `nvidia_cuda_toolkit_packages` - NVIDIA CUDA toolkit packages to install. Defaults to `cuda-toolkit`. GTi pins the CUDA 13.0 runtime used by Colibri and installs versioned 13.2 and 13.5 toolkits. The CUDA alternative selects the default compiler.
 - `install_btop` - Whether to install btop
 - `install_ollama` - Whether to install Ollama
 - `install_uv` - Whether to install uv Python package manager
@@ -94,7 +94,7 @@ After running the playbook, verify installation with:
 
 ```bash
 nvidia-smi  # Should display GPU information
-nvcc --version  # Should display CUDA compiler version
+/usr/local/cuda/bin/nvcc --version  # Should display the selected CUDA compiler version
 docker-compose --version  # Should display docker-compose version
 ollama --version  # Should display Ollama version
 btop --version  # Should display btop version
