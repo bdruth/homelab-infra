@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import stat
 
 DATA_MOUNT = PurePosixPath("/data")
@@ -80,9 +81,42 @@ def refuse_walk_error(error):
     raise error
 
 
-def inventory(path):
+def read_references(path):
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or data.keys() != {"attachments", "lfs"}:
+        raise AssetError("invalid_asset_reference_inventory")
+    references = {}
+    for store, rows in data.items():
+        expected = {}
+        if not isinstance(rows, list):
+            raise AssetError("invalid_asset_reference_inventory")
+        for row in rows:
+            if not isinstance(row, list) or len(row) != 2:
+                raise AssetError("invalid_asset_reference_inventory")
+            identifier, size = row
+            if not isinstance(identifier, str) or type(size) is not int or size < 0:
+                raise AssetError("invalid_asset_reference_inventory")
+            if store == "attachments":
+                if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", identifier):
+                    raise AssetError("invalid_attachment_reference")
+                relative = f"{identifier[0]}/{identifier[1]}/{identifier}"
+                if relative in expected:
+                    raise AssetError("duplicate_attachment_reference")
+                expected[relative] = (size, None)
+            else:
+                if not re.fullmatch(r"[0-9a-f]{64}", identifier):
+                    raise AssetError("invalid_lfs_reference")
+                relative = f"{identifier[:2]}/{identifier[2:4]}/{identifier[4:]}"
+                if expected.setdefault(relative, (size, identifier)) != (size, identifier):
+                    raise AssetError("conflicting_lfs_reference")
+        references[store] = expected
+    return references
+
+
+def inventory(path, references):
     digest = hashlib.sha256()
     files = size = directories = 0
+    seen = set()
     for folder, children, entries in os.walk(path, onerror=refuse_walk_error):
         folder = Path(folder)
         children.sort()
@@ -104,21 +138,29 @@ def inventory(path):
                 current.st_size, current.st_mtime_ns, current.st_ctime_ns
             ) != (metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns):
                 raise AssetError("asset_changed_during_check")
-            digest.update(json.dumps([
-                "file", item.relative_to(path).as_posix(), metadata.st_size, content_digest,
-            ]).encode())
+            relative = item.relative_to(path).as_posix()
+            if relative in references:
+                expected_size, expected_digest = references[relative]
+                if metadata.st_size != expected_size:
+                    raise AssetError("referenced_asset_size_mismatch")
+                if expected_digest is not None and content_digest != expected_digest:
+                    raise AssetError("lfs_content_digest_mismatch")
+                seen.add(relative)
+            digest.update(json.dumps(["file", relative, metadata.st_size, content_digest]).encode())
             files += 1
             size += metadata.st_size
+    if len(seen) != len(references):
+        raise AssetError("missing_referenced_asset")
     return {"files": files, "bytes": size, "directories": directories, "sha256": digest.hexdigest()}
 
 
-def assess(root):
+def assess(root, references):
     if not stat.S_ISDIR(root.lstat().st_mode):
         raise AssetError("unsupported_archive_entry")
     stores = {}
     for name, relative in read_layout(root).items():
         directory = checked_path(root, relative, stat.S_ISDIR)
-        stores[name] = inventory(directory)
+        stores[name] = inventory(directory, references.get(name, {}))
     return stores
 
 
@@ -126,18 +168,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--references", type=Path)
     args = parser.parse_args()
     try:
-        stores = assess(args.data)
+        references = read_references(args.references) if args.references else {}
+        stores = assess(args.data, references)
+        coverage = {
+            store: {
+                "objects": len(entries),
+                "sha256": hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest(),
+            }
+            for store, entries in references.items()
+        }
         if args.previous:
             previous = json.loads(args.previous.read_text())
             if previous.get("accepted") is not True or set(previous.get("stores", {})) != STORES.keys():
                 raise AssetError("invalid_baseline_receipt")
+            if previous.get("references", {}) != coverage:
+                raise AssetError("asset_reference_inventory_changed")
             differences = [store for store in stores if stores[store] != previous["stores"][store]]
             if differences:
                 print(json.dumps({"accepted": False, "changed_stores": differences}, sort_keys=True))
                 return 1
         receipt = {"accepted": True, "stores": stores, "compared_to_previous": args.previous is not None}
+        if coverage:
+            receipt["references"] = coverage
     except AssetError as error:
         receipt = {"accepted": False, "error": str(error)}
     except (OSError, ValueError, TypeError, AttributeError, configparser.Error) as error:

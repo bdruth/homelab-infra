@@ -42,3 +42,20 @@ names. It uses the archived local storage settings under the container's
 storage overrides. Shared custom paths, external storage and ambiguous layouts
 require separate verification. A parity result does not prove the original
 backup captured every database-referenced asset.
+
+For attachment and LFS coverage, run `asset-reference-inventory.sql` with
+`psql -XAtq -v ON_ERROR_STOP=1` against the matching isolated database for each
+phase. Keep its JSON private. Read the archived inventory from a disposable
+restored database before starting Gitea, then check the read-only application
+archive against that inventory.
+
+```bash
+python3 check-asset-parity.py restored-data --references archived-references.json > archived-assets.json
+python3 check-asset-parity.py migrated-data --references migrated-references.json --previous archived-assets.json
+```
+
+The checker requires every referenced attachment and LFS object to exist at
+its configured location with the recorded length. It checks LFS content
+against the object ID and compares the distinct object inventories across
+phases. References from multiple repositories to the same LFS object share
+one stored file. The other stores still use filesystem parity.
