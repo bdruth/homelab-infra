@@ -26,5 +26,19 @@ inventory, Git refs, and HEAD. The migration and rollback must match the
 accepted baseline.
 
 Run the existing Git object-connectivity and application read checks as well.
-Verify attachments, LFS objects, packages, and external storage separately
-using the configuration and archive provenance of the restored installation.
+Check local attachments, LFS, avatars, repository avatars, packages, Actions
+logs and Actions artifacts from the matched application archive. Run the asset
+checker against the archived input, then against the stopped baseline, migrated
+and rollback copies.
+
+```bash
+python3 check-asset-parity.py restored-data > archived-assets.json
+python3 check-asset-parity.py migrated-data --previous archived-assets.json
+```
+
+The asset checker compares regular file paths and bytes without reporting asset
+names. It uses the archived local storage settings under the container's
+`/data` mount. The fixture must preserve those settings and omit external
+storage overrides. Shared custom paths, external storage and ambiguous layouts
+require separate verification. A parity result does not prove the original
+backup captured every database-referenced asset.
