@@ -253,21 +253,38 @@ inventory from that copy before writing the final delta to RustFS. Keep the
 independent offsite recovery evidence. This checkpoint belongs to the
 storage cutover procedure and does not participate in Task 14 or Task 19.
 
-### Reseed a bucket after source history expires
+### Reseed a bucket when incremental replay cannot preserve its history
 
-If the incremental replay refuses a current key because none of its seeded
-versions remain on the source, use a clean replay for that bucket. Preserve the
-old seed and its version map as a read-only recovery copy.
+Use a clean replay when a seeded history has expired from the source or when
+a versioned source has legacy null versions. Preserve the original seed and
+version map as a read-only recovery copy.
 
-Prepare a separate working copy with only the other verified seed buckets.
-Refresh the affected bucket's inventory from the final isolated source
-checkpoint and replay every listed version and delete marker into a fresh
-bucket. Verify the new version map, payload hashes, headers, tags, and current
-object visibility. Compare the other seeded buckets before and after replay.
-Verify the expired source versions remain readable from the old seed.
+Use fresh SDK clients in the checked private namespace for the isolated MinIO
+checkpoint and the separate RustFS working copy. The working copy must contain
+only the other verified seed buckets. Import the following functions into the
+reviewed rehearsal runner with its existing deadline, source, target, and
+writer-fence checks in `checkpoint`.
 
-Keep the writer and ingress holds through verification. Use the fresh map for
-the reseeded bucket and keep the earlier map with the recovery copy.
+```python
+from clean_replay import plan_replay, replay
+
+plan = plan_replay(source, buckets_to_reseed, checkpoint)
+receipt = replay(
+    source, target, plan, private_workspace, checkpoint,
+    existing_buckets=verified_seed_buckets,
+)
+```
+
+The replay qualifies historical null reads, preserves headers, tags and
+multipart layout, and checks exact read-back, version order and visibility.
+It compares the source inventory before and after the copy and checks that the
+other seeded buckets stay unchanged. It seals `version-map.jsonl` with `SHA256SUMS` after verification. A suspended source or ambiguous inventory stops the replay. Treat
+`version-map.partial.jsonl` as diagnostic data and retry with a fresh isolated
+working copy if needed.
+
+Keep writer and ingress holds through verification. Use the fresh map for the
+reseeded bucket. Keep the earlier map with the old recovery copy and verify its
+expired source versions are still readable there.
 
 ## Restore writer state
 
@@ -283,6 +300,14 @@ Recheck the restored schedules and watch the next ordinary jobs.
 
 ## Regression test
 
-Run `python3 -m unittest -v` from this directory to exercise workflow and
-cron state, the Tailnet DNS timer and state lock, the ingress drain, and
-multipart inventory. The RustFS tests require Boto3.
+With a Python virtual environment active, run these commands from this
+directory. The same suite runs on pull requests and pushes to main.
+
+```sh
+python3 -m pip install --require-hashes --only-binary=:all: -r test-requirements.txt
+AWS_EC2_METADATA_DISABLED=true python3 -B -m unittest discover -v
+```
+
+The suite covers workflow and cron state, the Tailnet DNS timer and state lock,
+direct MinIO clients, the ingress drain, multipart inventory, and restore
+comparison. Tests use fixtures and mocked S3 clients.

@@ -1,7 +1,17 @@
 export function planLabelSync(thread, response, labelId) {
-  if (response?.statusCode !== 200 || response.body?.id !== thread.thread_id
-      || !Array.isArray(response.body.messages)) {
-    return { action: 'error', reason: 'gmail_thread_unavailable' };
+  // Persist only the status code. Gmail errors can contain mailbox data.
+  const status = response?.statusCode;
+  if (!Number.isInteger(status) || status < 100 || status > 599) {
+    return { action: 'error', reason: 'gmail_thread_no_status' };
+  }
+  if (status !== 200) {
+    return { action: 'error', reason: `gmail_thread_http_${status}` };
+  }
+  if (typeof response.body?.id !== 'string' || !Array.isArray(response.body.messages)) {
+    return { action: 'error', reason: 'gmail_thread_metadata_invalid' };
+  }
+  if (response.body.id !== thread.thread_id) {
+    return { action: 'error', reason: 'gmail_thread_id_mismatch' };
   }
   const messages = response.body.messages;
   if (messages.length === 0 || messages.some(message =>

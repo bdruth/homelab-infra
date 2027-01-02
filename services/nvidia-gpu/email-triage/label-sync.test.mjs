@@ -6,6 +6,26 @@ const labelId = 'Label_123';
 const thread = {thread_id: 'thread', message_id: 'message'};
 const observation = (...messages) => ({statusCode: 200, body: {id: 'thread', historyId: '90071992547409945', messages}});
 
+test('failed Gmail reads keep confirmed threads queued and record only bounded reasons', () => {
+  const confirmed = {...thread, label_anchor_id: 'message', label_history_id: '100'};
+  const labelled = observation({id: 'message', labelIds: [labelId]});
+  for (const [response, reason] of [
+    [undefined, 'gmail_thread_no_status'],
+    [{error: 'private'}, 'gmail_thread_no_status'],
+    [{statusCode: '404 private'}, 'gmail_thread_no_status'],
+    [{statusCode: 600}, 'gmail_thread_no_status'],
+    [{statusCode: 404, body: {error: 'private'}}, 'gmail_thread_http_404'],
+    [{...labelled, statusCode: 429}, 'gmail_thread_http_429'],
+    [{statusCode: 503}, 'gmail_thread_http_503'],
+    [{statusCode: 200, body: null}, 'gmail_thread_metadata_invalid'],
+    [{statusCode: 200, body: {id: thread.thread_id}}, 'gmail_thread_metadata_invalid'],
+    [{...labelled, body: {...labelled.body, id: 'other'}}, 'gmail_thread_id_mismatch'],
+  ]) {
+    assert.deepEqual(planLabelSync(confirmed, response, labelId), {action: 'error', reason});
+    assert.match(reason, /^[A-Za-z0-9_-]{1,100}$/);
+  }
+});
+
 test('label synchronization reuses a successful write after an ambiguous response', () => {
   assert.deepEqual(planLabelSync(thread, observation({id: 'message'}), labelId), {action: 'apply'});
   assert.deepEqual(planLabelSync(thread, observation({id: 'message', labelIds: [labelId]}), labelId),

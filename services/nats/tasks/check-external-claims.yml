@@ -16,6 +16,8 @@
   when: nats_external_volumes | length > 0
   block:
     - name: Read the configured existing claims
+      vars:
+        ansible_python_interpreter: "{{ microk8s_kubernetes_python }}"
       kubernetes.core.k8s_info:
         api_version: v1
         kind: PersistentVolumeClaim

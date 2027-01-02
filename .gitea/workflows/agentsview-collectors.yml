@@ -10,6 +10,8 @@ name: AgentsView collector checks
       - "services/agentsview/openwebui/**"
       - "services/agentsview/web/**"
       - "services/agentsview/collectors*.yml"
+      - "services/agentsview/files/agentsview-ingestion.py"
+      - "services/agentsview/tests/test_ingestion.py"
       - "infrastructure/agentsview-browser/**"
       - ".gitea/workflows/agentsview-collectors.yml"
   push:
@@ -20,6 +22,8 @@ name: AgentsView collector checks
       - "services/agentsview/openwebui/**"
       - "services/agentsview/web/**"
       - "services/agentsview/collectors*.yml"
+      - "services/agentsview/files/agentsview-ingestion.py"
+      - "services/agentsview/tests/test_ingestion.py"
       - "infrastructure/agentsview-browser/**"
       - ".gitea/workflows/agentsview-collectors.yml"
 
@@ -32,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+      image: docker.io/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
     defaults:
       run:
         shell: bash
@@ -41,6 +45,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Test transcript receipt verification
+        run: python3 -B -m unittest discover -v -s services/agentsview/tests -p test_ingestion.py
 
       - name: Install test tools
         run: |
@@ -100,7 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n create.sh
-          pkgx pkgx@1 +opentofu.org@1.13.13 bash -ec '
+          pkgx pkgx@1 +opentofu.org@1.13.14 bash -ec '
             tofu fmt -check -diff
             tofu init -backend=false -input=false -lockfile=readonly
             tofu validate

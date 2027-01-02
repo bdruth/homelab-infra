@@ -23,18 +23,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     container:
-      image: docker.io/library/node:24.23.0-bookworm@sha256:fcfa96f57eab0621468c739fda3068892d29d70230bc02193bab7e14c92cdd49
+      image: docker.io/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test the writer fence
+      - name: Install locked S3 test dependencies
         working-directory: infrastructure/nas/s3-writer-pause
-        run: python3 -m unittest -v test_fence test_rustfs_rehearsal
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends python3-venv
+          python3 -m venv /tmp/s3-writer-tests
+          /tmp/s3-writer-tests/bin/pip install --require-hashes --only-binary=:all: -r test-requirements.txt
+
+      - name: Test the S3 migration guards
+        working-directory: infrastructure/nas/s3-writer-pause
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: /tmp/s3-writer-tests/bin/python -B -m unittest discover -v
+
       - name: Test Hyper Backup job inventory
         working-directory: infrastructure/nas/docker-backup
         run: python3 -m unittest -v test_hyper_backup_inventory test_storage_readiness
-      - name: Test Gmail backup startup scheduling
+      - name: Test the NAS backup supervisor
+        working-directory: infrastructure/nas/docker-backup
+        run: python3 -m unittest -v test_supervisor
+      - name: Test Gmail backup scheduling and verification
         working-directory: infrastructure/nas/docker-backup/gmail
-        run: python3 -m unittest -v test_hold
+        run: python3 -m unittest -v test_hold test_verify_slot
+      - name: Test Gmail backup restart scheduling
+        working-directory: infrastructure/nas/docker-backup/gmail
+        run: python3 -m unittest -v test_restart_schedule

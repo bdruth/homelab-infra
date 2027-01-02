@@ -47,8 +47,11 @@ Install `publisher_pacing.py` under `/etc/weewx/bin/user/` and replace
 existing settings.
 
 The extension records an attempted archive timestamp per publisher in
-`/var/lib/weewx/publisher-pacing.sqlite3`. The normal publisher handles the
-upload, including its existing retries. On first installation, seed each
+`/var/lib/weewx/publisher-pacing.sqlite3`. AWEKAS also records request starts against
+the Linux boot clock. The gate covers retries, enforces at least 300 seconds
+between requests, and waits up to eight seconds for a request to become
+eligible. The archive-timestamp gate and daily StationRegistry behavior stay
+unchanged. On first installation, seed each
 publisher from its most recent actual attempt in the journal before activating
 the extension. Keep the database across service restarts and upgrades.
 

@@ -1,5 +1,5 @@
 # Include in the AppFlowy server alongside the existing /api location.
-location = /api/workspace/v2/published/@NAMESPACE@/@PUBLISH_NAME@/snapshot {
+location ~ "^/api/workspace/v2/published/@NAMESPACE@/[A-Za-z0-9._~-]+/snapshot$" {
     set $snapshot_reader http://appflowy-publish:8080;
     proxy_pass $snapshot_reader;
     proxy_pass_request_headers off;

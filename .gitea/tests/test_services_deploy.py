@@ -111,6 +111,7 @@ class ServicesDeploymentTest(unittest.TestCase):
             "services/agentsview/collectors.hosts.yml", "services/agentsview/browser/desktop",
             "services/agentsview/cowork/extension/collector.js", "services/agentsview/web/sync.py",
             "services/agentsview/openwebui/deploy.yml", "infrastructure/agentsview-browser/main.tf",
+            "services/agentsview/files/agentsview-ingestion.py", "services/agentsview/tests/test_ingestion.py",
         )
         self.assertEqual(self.classify(before, after)[0], "")
         after = self.commit("services/gitea/tasks/main.yml")
@@ -161,13 +162,46 @@ class ServicesDeploymentTest(unittest.TestCase):
             "pkgx-deploy.sh", "setup-ansible.sh", "ansible-python-requirements.txt",
             "services-pkgx-deploy.sh", ".gitea/workflows/services-deploy.yml",
             ".gitea/workflows/infrastructure-deploy.yml", ".gitea/tests/test_services_deploy.py",
+            ".gitea/workflows/dns-deployment-checks.yml", ".gitea/workflows/yams-checks.yml",
+            ".pre-commit-config.yaml",
         )
         self.assertEqual(self.classify(before, after, self.infrastructure_guard)[0], "deploy=false\n")
+        self.assertEqual(self.classify(before, after)[0], "verify_collections=true\n")
         after = self.commit("services/pihole/tasks/main.yml")
         self.assertEqual(self.classify(before, after, self.infrastructure_guard)[0], "deploy=true\n")
         for step in self.infrastructure_steps:
             if {"GIT_CRYPT_KEY", "DEPLOY_SSH_PRIVATE_KEY"} & step.get("env", {}).keys():
                 self.assertIn("steps.scope.outputs.deploy == 'true'", step["if"])
+
+    def test_dns_pkgx_preserves_only_the_callers_remote_python(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            pkgx = work / "pkgx"
+            pkgx.write_text(
+                '#!/bin/bash\n'
+                'while [[ $1 == pkgx@* || $1 == +* ]]; do shift; done\n'
+                'export ANSIBLE_PYTHON_INTERPRETER=/controller/venv/bin/python\n'
+                'exec "$@"\n'
+            )
+            deploy = work / "deploy.sh"
+            deploy.write_text(
+                '#!/bin/bash\n'
+                'printf "%s\\n" "${ANSIBLE_PYTHON_INTERPRETER-unset}" "$@"\n'
+            )
+            for executable in (pkgx, deploy):
+                executable.chmod(0o700)
+            arguments = ["--pihole-backup-notification", "--locked-collections"]
+            for interpreter in (None, "", "/usr/bin/python3", "auto_silent"):
+                with self.subTest(interpreter=interpreter):
+                    env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}"}
+                    env.pop("ANSIBLE_PYTHON_INTERPRETER", None)
+                    if interpreter is not None:
+                        env["ANSIBLE_PYTHON_INTERPRETER"] = interpreter
+                    result = subprocess.check_output(
+                        [ROOT / "pkgx-deploy.sh", *arguments], cwd=work, env=env, text=True,
+                    )
+                    expected = "unset" if interpreter is None else interpreter
+                    self.assertEqual(result.splitlines(), [expected, *arguments])
 
     def test_root_dependencies_and_unlisted_services(self):
         before = self.fixture()

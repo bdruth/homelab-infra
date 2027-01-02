@@ -31,6 +31,8 @@ SYSTEMCTL = "/usr/bin/systemctl"
 UNIT = "pkg-ContainerManager-dockerd.service"
 PROJECT = "/volume1/docker/compose/minio-s3"
 BACKUP = "/var/packages/HyperBackup/target/bin/img_backup"
+HYPER_BACKUP_PROGRAMS = {b"img_backup", b"synoimgbkptool"}
+REQUIRED_BACKUP_TASKS = ("task_14", "task_18", "task_20")
 COMMAND = (BACKUP, "-B", "-w", "-k", "14")
 LOG_ROOT = Path("/var/packages/HyperBackup/var/log")
 NATIVE_STATUS = Path("/volume1/@appdata/HyperBackup/last_result/backup.last")
@@ -136,25 +138,36 @@ def proc_args(path):
     return (path / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
 
 
+def hyper_backup_worker_task(args):
+    if not args or args[0].rsplit(b"/", 1)[-1] not in HYPER_BACKUP_PROGRAMS:
+        return None
+
+    selectors = []
+    for index, arg in enumerate(args[1:], 1):
+        if arg == b"-k":
+            selectors.append(args[index + 1] if index + 1 < len(args) else b"")
+        elif re.fullmatch(rb"-k[0-9]+", arg):
+            selectors.append(arg[2:])
+    if len(selectors) != 1 or not selectors[0].isdigit():
+        return "unkeyed"
+    return "task_" + selectors[0].decode("ascii")
+
+
 def backup_workers():
     workers = {}
     for path in Path("/proc").iterdir():
         if not path.name.isdigit():
             continue
         try:
-            args = proc_args(path)
-            exe = args[0].rsplit(b"/", 1)[-1]
-            if exe not in (b"img_backup", b"synoimgbkptool") or b"-k" not in args:
-                continue
-            task = args[args.index(b"-k") + 1]
-            if task.isdigit():
-                workers.setdefault("task_" + task.decode("ascii"), []).append(int(path.name))
-        except (OSError, IndexError):
+            task = hyper_backup_worker_task(proc_args(path))
+        except OSError:
             continue
+        if task is not None:
+            workers.setdefault(task, []).append(int(path.name))
     return {task: sorted(pids) for task, pids in workers.items()}
 
 
-def backup_activity(required_tasks=("task_14", "task_20")):
+def backup_activity(required_tasks=REQUIRED_BACKUP_TASKS):
     config = native_backup_status()
     states = {name: config[name].get("result", "").strip(' "') or "missing"
               for name in config.sections() if re.fullmatch(r"task_\d+", name)}

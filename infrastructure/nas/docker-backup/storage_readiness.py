@@ -12,15 +12,16 @@ import stat
 import time
 from typing import NamedTuple
 
-from run import backup_activity, now, proc_args
+from run import (
+    HYPER_BACKUP_PROGRAMS, REQUIRED_BACKUP_TASKS, backup_activity, hyper_backup_worker_task, now, proc_args,
+)
 
 
-TASKS = ("task_14", "task_18", "task_20")
+TASKS = REQUIRED_BACKUP_TASKS
 PROC = Path("/proc")
 BOOT_ID = PROC / "sys/kernel/random/boot_id"
 VOLUME = "/volume1"
 BACKUP_PROGRAMS = {b"restic", b"rustic"}
-HYPER_BACKUP_PROGRAMS = {b"synoimgbkptool", b"img_backup"}
 BACKUP_OPERATIONS = {b"backup", b"check", b"copy", b"forget", b"prune", b"restore"}
 
 
@@ -81,10 +82,8 @@ def local_backup_workers():
         exe = args[0].rsplit(b"/", 1)[-1]
         if exe in BACKUP_PROGRAMS and BACKUP_OPERATIONS.intersection(args[1:]):
             counts["rustic_or_restic"] += 1
-        if exe in HYPER_BACKUP_PROGRAMS:
-            key_position = args.index(b"-k") + 1 if b"-k" in args else len(args)
-            if key_position >= len(args) or not args[key_position].isdigit():
-                counts["unkeyed_hyper_backup"] += 1
+        if hyper_backup_worker_task(args) == "unkeyed":
+            counts["unkeyed_hyper_backup"] += 1
     return counts
 
 

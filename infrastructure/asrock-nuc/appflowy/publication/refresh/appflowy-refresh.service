@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh published AppFlowy documents from saved document data
+After=appflowy-publish.service network-online.target
+ConditionPathExists=/opt/appflowy-refresh/config.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/appflowy-refresh
+ExecStart=/usr/bin/python3 -I /opt/appflowy-refresh/refresh.py
+UMask=0077
+TimeoutStartSec=120
+MemoryMax=384M
+NoNewPrivileges=true
