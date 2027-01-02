@@ -29,9 +29,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test the writer fence
+      - name: Install locked S3 test dependencies
         working-directory: infrastructure/nas/s3-writer-pause
-        run: python3 -m unittest -v test_fence test_rustfs_rehearsal test_clean_replay
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends python3-venv
+          python3 -m venv /tmp/s3-writer-tests
+          /tmp/s3-writer-tests/bin/pip install --require-hashes --only-binary=:all: -r test-requirements.txt
+
+      - name: Test the S3 migration guards
+        working-directory: infrastructure/nas/s3-writer-pause
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: /tmp/s3-writer-tests/bin/python -B -m unittest discover -v
+
       - name: Test Hyper Backup job inventory
         working-directory: infrastructure/nas/docker-backup
         run: python3 -m unittest -v test_hyper_backup_inventory test_storage_readiness
