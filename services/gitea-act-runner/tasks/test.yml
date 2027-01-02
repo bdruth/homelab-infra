@@ -60,20 +60,27 @@
     fail_msg: "Docker Compose configuration is invalid"
     success_msg: "Docker Compose configuration is valid"
 
-- name: Check if registration token is configured
-  ansible.builtin.shell: |
-    set -o pipefail
-    grep -q "GITEA_RUNNER_REGISTRATION_TOKEN" {{ gitea_act_runner_dir }}/docker-compose/docker-compose.yml
-  args:
-    executable: /bin/bash
+- name: Check for registration variables in the running container
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - "{{ gitea_act_runner_token_presence_format }}"
+      - gitea-act-runner
+  vars:
+    gitea_act_runner_token_presence_format: >-
+      {% raw %}{{range .Config.Env}}{{if or
+      (eq (index (split . "=") 0) "GITEA_RUNNER_REGISTRATION_TOKEN")
+      (eq (index (split . "=") 0) "GITEA_RUNNER_REGISTRATION_TOKEN_FILE")}}present{{end}}{{end}}{% endraw %}
   register: token_check
   check_mode: false
   changed_when: false
   failed_when: false
 
-- name: Verify registration token is configured
+- name: Verify the permanent runner uses only its saved registration
   ansible.builtin.assert:
     that:
       - token_check.rc == 0
-    fail_msg: "Registration token is not configured in Docker Compose file"
-    success_msg: "Registration token is properly configured"
+      - (token_check.stdout | trim | length) == 0
+    fail_msg: "The running container still exposes a provisioning variable or could not be inspected."
