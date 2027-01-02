@@ -59,3 +59,19 @@ its configured location with the recorded length. It checks LFS content
 against the object ID and compares the distinct object inventories across
 phases. References from multiple repositories to the same LFS object share
 one stored file. The other stores still use filesystem parity.
+
+## Transfer into an isolated rehearsal
+
+Use the approved Backup Explorer restore to a private staging path and verify
+its completed copy receipt before transferring either component. Select an
+absolute Unix deadline that leaves time before the next backup, and verify
+NAS load and target capacity before calling the helper.
+
+```bash
+bash transfer-archive.sh "$stage" app "$archive_version" "$deadline_epoch"
+```
+
+The helper caps the stream at 16 MiB/s and includes SSH admission, the copy,
+and final publication in the deadline. A failed or timed-out transfer leaves a
+private partial directory. Inspect it and the existing receipt before another
+attempt. The helper does not clear partials or trigger a Backup Explorer copy.
