@@ -8,6 +8,7 @@ name: Gitea Archive Checks
       - "infrastructure/nas/gitea-restore/**"
       - ".gitea/tests/test_gitea_restore_repositories.py"
       - ".gitea/tests/test_gitea_restore_assets.py"
+      - ".gitea/tests/test_gitea_archive_transfer.sh"
       - ".gitea/workflows/gitea-archive-checks.yml"
   push:
     branches: [main]
@@ -15,6 +16,7 @@ name: Gitea Archive Checks
       - "infrastructure/nas/gitea-restore/**"
       - ".gitea/tests/test_gitea_restore_repositories.py"
       - ".gitea/tests/test_gitea_restore_assets.py"
+      - ".gitea/tests/test_gitea_archive_transfer.sh"
       - ".gitea/workflows/gitea-archive-checks.yml"
 
 permissions:
@@ -35,3 +37,5 @@ jobs:
         run: python3 .gitea/tests/test_gitea_restore_repositories.py
       - name: Test Gitea asset parity
         run: python3 .gitea/tests/test_gitea_restore_assets.py
+      - name: Test Gitea archive transfer deadline
+        run: bash .gitea/tests/test_gitea_archive_transfer.sh
