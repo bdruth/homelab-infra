@@ -72,6 +72,10 @@ bash transfer-archive.sh "$stage" app "$archive_version" "$deadline_epoch"
 ```
 
 The helper caps the stream at 16 MiB/s and includes SSH admission, the copy,
-and final publication in the deadline. A failed or timed-out transfer leaves a
-private partial directory. Inspect it and the existing receipt before another
-attempt. The helper does not clear partials or trigger a Backup Explorer copy.
+and final publication in the deadline. The source and receiving hosts each
+enforce the same deadline for their archive processes, including when the
+SSH client disconnects. Verify both peer clocks and GNU `timeout` before the
+window. The deadlines allow up to ten seconds for termination before sending
+SIGKILL. A failed or timed-out transfer leaves a private partial directory.
+Inspect it and the existing receipt before another attempt. The helper does
+not clear partials or trigger a Backup Explorer copy.

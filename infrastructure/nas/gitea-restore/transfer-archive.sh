@@ -53,8 +53,13 @@ test "$synology" = "$expected_path"
 receiving="$target/inputs/$component.partial"
 published="$target/inputs/$component"
 ssh "${opts[@]}" beelink-gti "test \"\$(date +%s)\" -lt '$deadline' && sudo -n test ! -e '$published' && sudo -n mkdir -m 700 '$receiving'" </dev/null
-ssh "${opts[@]}" synology1 "test \"\$(date +%s)\" -lt '$deadline' && cd '$synology/$parent' && test -d '$folder' && test ! -L '$folder' && tar --sparse --one-file-system --numeric-owner -cf - '$folder'" </dev/null |
+# SSH client exit does not guarantee that a quiet or blocked peer has stopped.
+# Each peer starts its own countdown from the same absolute deadline.
+peer_remaining="remaining=\$(( $deadline - \$(date +%s) )); test \"\$remaining\" -gt 0"
+peer_timeout='/usr/bin/timeout --kill-after=10 "${remaining}s"'
+source_tree='cd "$1" && test -d "$2" && test ! -L "$2" && exec tar --sparse --one-file-system --numeric-owner -cf - "$2"'
+ssh "${opts[@]}" synology1 "$peer_remaining && exec $peer_timeout /bin/sh -c '$source_tree' archive-source '$synology/$parent' '$folder'" </dev/null |
   pv -L 16m -f -b -r 2>"$stage/$component-rate.log" |
-  ssh "${opts[@]}" beelink-gti "sudo -n tar --no-same-owner --no-same-permissions -xf - -C '$receiving'"
+  ssh "${opts[@]}" beelink-gti "$peer_remaining && exec sudo -n $peer_timeout tar --no-same-owner --no-same-permissions -xf - -C '$receiving'"
 ssh "${opts[@]}" beelink-gti "test \"\$(date +%s)\" -lt '$deadline' && sudo -n test -d '$receiving/$folder' && sudo -n test ! -L '$receiving/$folder' && sudo -n mv -T '$receiving' '$published'" </dev/null
 TRANSFER

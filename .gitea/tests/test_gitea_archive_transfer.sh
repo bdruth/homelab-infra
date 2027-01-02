@@ -14,11 +14,19 @@ case "$last" in
     realpath*) echo resolve >> "$GITEA_FIXTURE_LOG"; printf '%s\n' "$GITEA_FIXTURE_RESOLVED" ;;
     *mkdir*) echo receive >> "$GITEA_FIXTURE_LOG" ;;
     *'tar --sparse'*)
+        [[ "$last" == *'exec /usr/bin/timeout --kill-after=10 "${remaining}s" /bin/sh'* ]]
+        [[ "$last" == *'test "$remaining" -gt 0'* ]]
         echo stream >> "$GITEA_FIXTURE_LOG"
         if [[ "${GITEA_FIXTURE_STALL:-0}" == 1 ]]; then sleep 60; fi
         printf 'fixture\n'
         ;;
-    *'tar --no-same-owner'*) echo extract >> "$GITEA_FIXTURE_LOG"; cat >/dev/null ;;
+    *'tar --no-same-owner'*)
+        [[ "$last" == *'exec sudo -n /usr/bin/timeout --kill-after=10 "${remaining}s" tar'* ]]
+        [[ "$last" == *'test "$remaining" -gt 0'* ]]
+        echo extract >> "$GITEA_FIXTURE_LOG"
+        cat >/dev/null
+        exit "${GITEA_FIXTURE_EXTRACT_STATUS:-0}"
+        ;;
     *'mv -T'*) echo publish >> "$GITEA_FIXTURE_LOG" ;;
     *) exit 1 ;;
 esac
@@ -66,4 +74,12 @@ test "$result" -eq 124
 grep -Fxq receive "$GITEA_FIXTURE_LOG"
 grep -Fxq stream "$GITEA_FIXTURE_LOG"
 if grep -Fxq publish "$GITEA_FIXTURE_LOG"; then exit 1; fi
-echo 'Six isolated transfer cases passed'
+unset GITEA_FIXTURE_STALL
+: > "$GITEA_FIXTURE_LOG"
+export GITEA_FIXTURE_EXTRACT_STATUS=124
+result=0
+bash "$script" "$fixture" app 1441 "$(( $(date +%s) + 20 ))" || result=$?
+test "$result" -eq 124
+grep -Fxq extract "$GITEA_FIXTURE_LOG"
+if grep -Fxq publish "$GITEA_FIXTURE_LOG"; then exit 1; fi
+echo 'Seven isolated transfer cases passed'
