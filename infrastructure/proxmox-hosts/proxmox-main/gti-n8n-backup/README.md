@@ -15,6 +15,13 @@ The receiver writes to the existing root-owned, mode 0700 directory at
 It verifies every zstd stream and writes a SHA-256 manifest before atomically
 publishing the generation. It keeps seven nightly generations and preserves
 the December 7 manual recovery archive.
+
+Before each scheduled pull, the receiver records available bytes and the
+largest retained nightly generation's allocated size. It warns in the
+backup journal if another generation of that size would leave less than
+64 GiB of shared headroom or if it cannot make an estimate. This measurement
+does not reserve disk space and does not defer the backup. Use
+`sudo /usr/local/libexec/gti-n8n-backup capacity` to measure without a pull.
 Archives contain the n8n encryption key, database credentials and private workflow
 data. Keep the directory root-only and use privileged local tooling to inspect it.
 
